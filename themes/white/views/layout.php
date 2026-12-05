@@ -185,8 +185,9 @@ $isAdmin = $me && Perm::can($me, 'admin.access');
       <?php endif ?>
     </span>
     <span class="links">
-      <?php /* 版本发布入口只在真有发布记录时出现：没配过的站点不该多一个空页面的链接 */ ?>
-      <?php if (\App\Releases::current() !== null): ?>
+      <?php /* 版本发布入口要同时满足两个条件：功能已开启 + 真有发布记录。
+               普通论坛不该因为升级了程序就多出一个和自己无关的入口。 */ ?>
+      <?php if (\App\Releases::enabled() && \App\Releases::current() !== null): ?>
         <a href="index.php?r=releases">版本发布</a>
       <?php endif ?>
       <a href="index.php?r=rss">RSS</a>

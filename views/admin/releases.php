@@ -20,15 +20,40 @@ use Core\Util;
 $rows = $rows ?? [];
 $current = $current ?? null;
 $channels = $channels ?? [];
+$enabled = $enabled ?? false;
 $me = $_me ?? null;
 ?>
 <div class="page-head with-action">
   <div>
     <h1>版本发布</h1>
-    <p>这里的内容会出现在前台「版本发布」页。下载地址填 Gitee 发行版附件的直链，官方站不存安装包。</p>
+    <p>给自己站点发布版本、更新说明和安装包用。<b>默认关闭</b>：开启且填了记录，前台才会出现这个页面。</p>
   </div>
-  <a class="btn btn-ghost btn-sm" href="index.php?r=releases" target="_blank" rel="noopener">预览发布页</a>
+  <?php if ($enabled): ?>
+    <a class="btn btn-ghost btn-sm" href="index.php?r=releases" target="_blank" rel="noopener">预览发布页</a>
+  <?php endif ?>
 </div>
+
+<?php if (! $enabled): ?>
+  <p class="hint-block" style="border-left-color:#D9A441;background:#FDF7E8">
+    <b>这个功能现在是关闭的。</b>论坛程序本身不需要它——只有当你确实要在站里发布
+    「我的程序又出了哪一版、去哪下载」时才用得上。<br>
+    勾选下面的「启用版本发布页」并保存，前台 <code>index.php?r=releases</code> 才会出现；
+    不启用时访问该地址按 404 处理，页脚也不会多出任何链接。
+  </p>
+<?php endif ?>
+
+<form method="post" action="index.php?r=admin.releases" id="rel-form">
+  <?= Util::csrfField() ?>
+  <input type="hidden" name="act" value="save">
+
+<section class="panel form-panel">
+  <h3>开关</h3>
+  <label class="check" style="font-size:12.5px">
+    <input type="checkbox" name="release_enabled" value="1"<?= $enabled ? ' checked' : '' ?>>
+    启用版本发布页
+    <span class="muted small" style="margin-left:6px">关闭后前台立即 404，后台记录保留</span>
+  </label>
+</section>
 
 <p class="hint-block">
   <b>版本号</b>：如 <code>1.0.4-beta</code>，不用带 v，前台会自动加。<br>
@@ -37,10 +62,6 @@ $me = $_me ?? null;
   <b>体积</b>填字节数（资源管理器里右键属性能看到），留空就不显示；前台自动换算成 KB / MB。<br>
   <b>更新说明</b>支持 Markdown：<code>### 标题</code>、<code>- 列表</code>、<code>**粗体**</code> 都会渲染。
 </p>
-
-<form method="post" action="index.php?r=admin.releases" id="rel-form">
-  <?= Util::csrfField() ?>
-  <input type="hidden" name="act" value="save">
 
   <?php if ($rows === []): ?>
     <section class="panel pad">

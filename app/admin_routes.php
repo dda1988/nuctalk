@@ -1155,6 +1155,8 @@ function adminReleases(?array $me, $view): void
     adminGuard($me, 'admin.settings');
 
     if (Util::isPost()) {
+        // 开关和记录一起提交：先落开关，未开启时前台仍然 404，但后台可以先把内容填好
+        \App\Releases::setEnabled(Util::post('release_enabled') === '1');
         [$n, $errors, $blank] = \App\Releases::saveFrom($_POST);
         \App\User::audit((int) $me['id'], 'release.save', null, null);
         if ($errors !== []) {
@@ -1177,5 +1179,6 @@ function adminReleases(?array $me, $view): void
     $rows = \App\Releases::all();
     $current = \App\Releases::current($rows);
     $channels = \App\Releases::CHANNELS;
-    $view->adminPage('admin/releases', compact('rows', 'current', 'channels'), '版本发布');
+    $enabled = \App\Releases::enabled();
+    $view->adminPage('admin/releases', compact('rows', 'current', 'channels', 'enabled'), '版本发布');
 }

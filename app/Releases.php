@@ -29,11 +29,26 @@ final class Releases
     /** settings 里的键名 */
     public const KEY = 'release.items';
 
+    /** 功能开关：默认关闭。这是给「自己发布程序版本」的站点用的，
+     *  普通论坛装了不该凭空多出一个页面和页脚入口，需要时到后台打开。 */
+    public const ENABLE_KEY = 'release.enabled';
+
     /** 渠道：beta=公测，stable=正式 */
     public const CHANNELS = ['beta' => '公测版', 'stable' => '正式版'];
 
     /** 单条说明正文的上限（字符），防止误粘整篇日志把 settings 撑爆 */
     private const NOTES_MAX = 20000;
+
+    /** 是否启用版本发布页（默认关闭） */
+    public static function enabled(): bool
+    {
+        return Schema::setting(self::ENABLE_KEY, '0') === '1';
+    }
+
+    public static function setEnabled(bool $on): void
+    {
+        Schema::saveSetting(self::ENABLE_KEY, $on ? '1' : '0');
+    }
 
     /**
      * 全部版本，按「发布日期倒序、同日期按版本号倒序」。
