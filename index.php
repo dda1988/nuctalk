@@ -625,6 +625,11 @@ switch ($route) {
         break;
 
     // ---------- 立项增强功能 ----------
+    case 'releases':
+        // 版本发布页：数据在 settings.release.items，后台 → 版本发布 维护。
+        // 不需要登录——访客/搜索引擎都应该能直接看到当前版本和下载地址。
+        $view->page('releases', ['items' => \App\Releases::all()], '版本发布');
+        break;
     case 'search':
         require __DIR__ . '/app/ExtraRoutes.php';
         routeSearch($me, $view);
@@ -795,6 +800,10 @@ switch ($route) {
     case 'admin.nav':
         require __DIR__ . '/app/admin_routes.php';
         adminNav($me, $view);
+        break;
+    case 'admin.releases':
+        require __DIR__ . '/app/admin_routes.php';
+        adminReleases($me, $view);
         break;
     case 'admin.audit':
         require __DIR__ . '/app/admin_routes.php';

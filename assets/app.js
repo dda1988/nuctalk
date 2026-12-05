@@ -1380,6 +1380,35 @@
     doc.body.removeChild(ta);
   };
 
+  /* --------------------------------------------------------- 通用复制
+     页面上任何带 data-copy 的元素（发布页的 MD5、以后别的短文本）点一下就复制。
+     只处理这个属性，不接管别的点击，避免和链接、折叠面板冲突。 */
+  doc.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('[data-copy]') : null;
+    if (!btn) return;
+    var text = btn.getAttribute('data-copy') || '';
+    if (!text) return;
+    ev.preventDefault();
+    var done = function () {
+      var old = btn.getAttribute('data-copy-label') || btn.textContent;
+      btn.setAttribute('data-copy-label', old);
+      btn.textContent = '已复制';
+      setTimeout(function () { btn.textContent = old; }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { toast('复制失败，请手动选择', 'err'); });
+      return;
+    }
+    var ta = doc.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    doc.body.appendChild(ta);
+    ta.select();
+    try { doc.execCommand('copy'); done(); } catch (e) { toast('复制失败', 'err'); }
+    doc.body.removeChild(ta);
+  });
+
   /* --------------------------------------------------------- 验证码 */
   doc.addEventListener('click', function (ev) {
     var t = ev.target;

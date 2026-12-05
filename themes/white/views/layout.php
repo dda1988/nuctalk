@@ -185,6 +185,10 @@ $isAdmin = $me && Perm::can($me, 'admin.access');
       <?php endif ?>
     </span>
     <span class="links">
+      <?php /* 版本发布入口只在真有发布记录时出现：没配过的站点不该多一个空页面的链接 */ ?>
+      <?php if (\App\Releases::current() !== null): ?>
+        <a href="index.php?r=releases">版本发布</a>
+      <?php endif ?>
       <a href="index.php?r=rss">RSS</a>
       <a href="index.php?r=sitemap">站点地图</a>
       <span class="fbrand">由 <a href="<?= Util::e(NUCTALK_HOME) ?>" target="_blank" rel="noopener"><b><?= Util::e(NUCTALK_FULL_NAME) ?></b></a> 提供程序 · v<?= Util::e(NUCTALK_VERSION) ?></span>

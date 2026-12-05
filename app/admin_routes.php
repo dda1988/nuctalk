@@ -1142,3 +1142,40 @@ function adminPlugin(?array $me, $view): void
     }
     $fn($me, $view);
 }
+
+/**
+ * 版本发布：前台「版本发布」页的数据源。
+ *
+ * 一版一块，整页一起提交。为什么不做「进去再编辑单条」：
+ * 版本一年也就十几条，一屏能看全的时候，直接改比点进点出快；
+ * 也顺便能一眼看出「哪个被标成了当前版本」。
+ */
+function adminReleases(?array $me, $view): void
+{
+    adminGuard($me, 'admin.settings');
+
+    if (Util::isPost()) {
+        [$n, $errors, $blank] = \App\Releases::saveFrom($_POST);
+        \App\User::audit((int) $me['id'], 'release.save', null, null);
+        if ($errors !== []) {
+            Util::flash(
+                '已保存 ' . $n . ' 个版本，但有 ' . count($errors) . ' 处需要修正：'
+                . implode('；', array_slice($errors, 0, 3))
+                . (count($errors) > 3 ? '（其余同理）' : ''),
+                'warn'
+            );
+        } else {
+            $msg = '已保存 ' . $n . ' 个版本';
+            if ($blank > 0) {
+                $msg .= '，跳过 ' . $blank . ' 个空行';
+            }
+            Util::flash($msg);
+        }
+        Util::redirect('index.php?r=admin.releases');
+    }
+
+    $rows = \App\Releases::all();
+    $current = \App\Releases::current($rows);
+    $channels = \App\Releases::CHANNELS;
+    $view->adminPage('admin/releases', compact('rows', 'current', 'channels'), '版本发布');
+}

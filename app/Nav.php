@@ -37,6 +37,7 @@ final class Nav
         'hot' => ['热门', 'index.php?r=hot', false],
         'featured' => ['精华', 'index.php?r=featured', false],
         'tags' => ['标签', 'index.php?r=tags', false],
+        'releases' => ['版本发布', 'index.php?r=releases', false],
         'search' => ['搜索', 'index.php?r=search', false],
         'rss' => ['RSS', 'index.php?r=rss', false],
         'sitemap' => ['站点地图', 'index.php?r=sitemap', false],
@@ -55,6 +56,7 @@ final class Nav
     public const ROUTES = [
         'home' => ['home'],
         'tags' => ['tags', 'tag.view'],
+        'releases' => ['releases'],
         'messages' => ['messages', 'message.view'],
         'profile' => ['user.profile'],
     ];

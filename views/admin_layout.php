@@ -39,6 +39,7 @@ $groups = [
     ],
     '运营' => [],
     '系统' => [
+        ['admin.releases', '版本发布', null],
         ['admin.audit', '审计日志', null],
         ['admin.plugins', '插件管理', null],
         ['admin.maintenance', '维护工具', null],
@@ -67,6 +68,7 @@ $permOf = [
     'admin.words' => 'admin.settings',
     'admin.settings' => 'admin.settings',
     'admin.nav' => 'admin.settings',
+    'admin.releases' => 'admin.settings',
     'admin.users' => 'admin.user',
     'admin.groups' => 'admin.user',
     'admin.audit' => 'admin.audit',
