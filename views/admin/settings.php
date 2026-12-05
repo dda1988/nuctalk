@@ -104,7 +104,7 @@ $missing = $missing ?? [];
   <section class="panel form-panel">
     <h3>基本信息</h3>
     <label>站点名称<input type="text" name="site_name" value="<?= Util::e($s('site.name')) ?>"></label>
-    <label>站点描述 <span class="muted small">标题后缀，同时用作默认 meta description</span>
+    <label>站点描述 <span class="muted small">用作默认 meta description、RSS 简介与页脚副文案（建议 30 字以内）</span>
       <input type="text" name="site_description" value="<?= Util::e($s('site.description')) ?>">
     </label>
     <label>站内公告 <span class="muted small">留空则不显示；点「×」关掉后，本次登录期间不再出现</span>

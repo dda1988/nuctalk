@@ -1274,11 +1274,16 @@ input[type=range]{padding:0;border:none;background:none}
   .stats{font-size:11.5px}
   .stats .tail{display:none}
   .fhead{display:none}
-  .frow{padding:9px 10px;gap:8px;flex-wrap:wrap}
+  /* 图标必须跟版块名同一行：两个原因共同造成图标独占一行——
+     ① 早先给 .fmain 加了 order:2，配合 wrap 直接把版块名顶到第二行；
+     ② .fdesc 是 nowrap，flex:1 1 auto 的「基准宽度」按 max-content 算，一行放不下就换行。
+     所以这里既不给 order，也不许换行，并把 fmain 的基准宽度压成 0（真正的宽度由 flex-grow 分）。 */
+  .frow{padding:9px 10px;gap:8px;flex-wrap:nowrap;align-items:flex-start}
   .ficon,.ficon img{width:26px;height:26px}
+  .ficon{margin-top:2px}
   .fstat{display:none}
   .fmeta{display:block}
-  .fmain{flex:1 1 auto;order:2}
+  .fmain{flex:1 1 0;min-width:0}
   .post{flex-direction:column}
   /* 窄屏作者卡改成「头像在左、资料在右」的一行，不再把六个块平铺成一行 */
   .post .auth{width:100%;border-right:none;border-bottom:1px solid var(--soft);
@@ -1507,23 +1512,27 @@ input[type=range]{padding:0;border:none;background:none}
 .fcard-h .fh-ops{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .fcard-b{padding:2px 0 0}
 
-/* 版块行：图标 / 名称+元信息 / 操作 */
-.frow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--soft)}
-.frow:hover{background:var(--alt)}
-.frow .fr-ico{flex:none;width:28px;height:28px;display:flex;align-items:center;justify-content:center}
-.frow .fr-ico img{border-radius:5px;display:block}
-.frow .fr-ico-none{color:var(--faint);font-size:12px}
-.frow .fr-body{min-width:0;flex:1}
-.frow .fr-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
-.frow .fr-name a{color:var(--text);font-weight:500}
-.frow .fr-name a:hover{color:var(--brand);text-decoration:none}
-.frow .fr-slug{font-size:11px;color:var(--faint);font-weight:400}
-.frow .fr-meta{font-size:11.5px;color:var(--faint);margin-top:1px}
-.frow .fr-ops{flex:none;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
-.frow-add{display:block;padding:8px 12px;font-size:12px;color:var(--brand);border-bottom:1px solid var(--soft)}
-.frow-add:hover{background:var(--brand-l);text-decoration:none}
-.fcard-b .frow-add:last-child{border-bottom:none}
-.frow-empty{padding:10px 12px;font-size:12px;color:var(--faint);border-bottom:1px solid var(--soft)}
+/* 版块行（后台版块管理）：图标 / 名称+元信息 / 操作
+   ⚠ 必须挂在 .admin-layout 下。这一段在样式表靠后的位置，写成裸 .frow 会把前台首页
+   的 .frow（padding）以及移动端的 .fhead{display:none} 一起覆盖掉——因为
+   .frow 与 .fhead 同权重且这里更靠后，元素带两个类时后者的 display:none 就输了。
+   症状：手机上「版块」表头不消失、图标被顶到单独一行。 */
+.admin-layout .frow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--soft)}
+.admin-layout .frow:hover{background:var(--alt)}
+.admin-layout .frow .fr-ico{flex:none;width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.admin-layout .frow .fr-ico img{border-radius:5px;display:block}
+.admin-layout .frow .fr-ico-none{color:var(--faint);font-size:12px}
+.admin-layout .frow .fr-body{min-width:0;flex:1}
+.admin-layout .frow .fr-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
+.admin-layout .frow .fr-name a{color:var(--text);font-weight:500}
+.admin-layout .frow .fr-name a:hover{color:var(--brand);text-decoration:none}
+.admin-layout .frow .fr-slug{font-size:11px;color:var(--faint);font-weight:400}
+.admin-layout .frow .fr-meta{font-size:11.5px;color:var(--faint);margin-top:1px}
+.admin-layout .frow .fr-ops{flex:none;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.admin-layout .frow-add{display:block;padding:8px 12px;font-size:12px;color:var(--brand);border-bottom:1px solid var(--soft)}
+.admin-layout .frow-add:hover{background:var(--brand-l);text-decoration:none}
+.admin-layout .fcard-b .frow-add:last-child{border-bottom:none}
+.admin-layout .frow-empty{padding:10px 12px;font-size:12px;color:var(--faint);border-bottom:1px solid var(--soft)}
 
 /* ↑↓：小方块按钮，到头的那一边置灰不可点 */
 .mv-form{gap:3px}
@@ -1552,8 +1561,8 @@ input[type=range]{padding:0;border:none;background:none}
 
 @media (max-width:760px){
   .page-head.with-action{flex-direction:column;gap:10px}
-  .frow{flex-wrap:wrap}
-  .frow .fr-ops{width:100%;margin-left:38px}
+  .admin-layout .frow{flex-wrap:wrap}
+  .admin-layout .frow .fr-ops{width:100%;margin-left:38px}
   .fcard-h .fh-ops{margin-left:0;width:100%}
 }
 

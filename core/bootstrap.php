@@ -28,7 +28,7 @@ define('NUCTALK_FULL_NAME', '叙核 NucTalk');
 // 官方站：前台页脚、后台侧栏、安装向导的品牌链接统一指向这里。
 // 单独提成常量，换域名时只改这一行，不会漏改某个模板。
 define('NUCTALK_HOME', 'https://www.nuctalk.com/');
-define('NUCTALK_VERSION', '1.0.1-beta');
+define('NUCTALK_VERSION', '1.0.2-beta');
 
 // ---------- 载入配置 ----------
 $configFile = NUCTALK_DATA . '/config.php';
