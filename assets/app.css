@@ -1902,81 +1902,35 @@ td.amt.coin-out{color:var(--danger)}
   .coin-scope .cs-cat{flex-basis:auto;padding-top:0}
   .wallet-head .wh-actions{margin-left:0}
 }
-
-/* ------------------------------------------------------------------ 版本发布页
-   hero 左主右辅：左边只放「哪个版本、下哪个包、MD5」，右边固定三步升级说明。
-   版本列表沿用论坛的 1px 边框语言，当前版用左侧品牌色竖条标出来，
-   不额外加底色和阴影——整页只要一个视觉重点（下载按钮）。 */
-.rel-hero{display:flex;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);
-  margin-bottom:14px;overflow:hidden}
-.rel-hero-main{flex:1 1 auto;min-width:0;padding:16px 18px;display:flex;flex-direction:column}
-.rel-hero-side{flex:0 0 292px;border-left:1px solid var(--soft);background:var(--subtle);padding:13px 16px}
-.rel-hero-side h2{font-size:13px;font-weight:600;color:#24466F;margin-bottom:6px}
-.rel-hero-kicker{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11.5px}
-.rel-flag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:2px;
-  background:var(--brand);color:#fff;font-size:10.5px;letter-spacing:.4px}
-.rel-chan{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:2px;
-  border:1px solid #BCCEE6;background:var(--brand-l);color:var(--brand-d);font-size:10.5px}
-.rel-hero-ver{font-size:29px;line-height:1.25;font-weight:600;color:#1D3E68;margin:7px 0 12px;
-  letter-spacing:-.4px;font-variant-numeric:tabular-nums}
-.rel-dl{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
-.rel-dl-btn{height:34px;font-size:13px;padding:0 15px}
-.rel-size{font-size:11px;opacity:.72;margin-left:7px;font-variant-numeric:tabular-nums}
-.rel-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:auto;padding-top:12px;
-  font-size:11.5px;color:var(--muted)}
-.rel-sum-k{color:var(--faint)}
-.rel-md5{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11px;color:#3A4A5E;
-  background:var(--alt);border:1px solid var(--soft);border-radius:2px;padding:1px 6px;
-  word-break:break-all}
-.rel-copy{border:none;background:none;padding:0 2px;font:inherit;font-size:11.5px;
-  color:var(--link);cursor:pointer}
-.rel-copy:hover{text-decoration:underline}
-.rel-steps{margin:0;padding-left:17px;font-size:12px;line-height:1.7;color:var(--muted)}
-.rel-steps li{margin:4px 0}
-.rel-steps code{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11.5px;
+/* ------------------------------------------------------------------ 版本更新（后台）
+   一张卡回答「我要不要升级」：左边版本号 + 下载按钮，右边三步升级说明。
+   状态靠左侧 3px 竖条区分，不铺大面积色块——后台页面已经够花了。 */
+.upd-card{display:flex;overflow:hidden;padding:0;margin-bottom:14px;border-left:3px solid var(--line)}
+.upd-card.is-new{border-left-color:var(--brand)}
+.upd-main{flex:1 1 auto;min-width:0;padding:16px 18px}
+.upd-side{flex:0 0 292px;border-left:1px solid var(--soft);background:var(--subtle);padding:13px 16px}
+.upd-side h2{font-size:13px;font-weight:600;color:#24466F;margin-bottom:6px}
+.upd-kicker{margin-bottom:8px}
+.upd-flag{display:inline-flex;align-items:center;height:19px;padding:0 7px;border-radius:2px;
+  background:var(--brand);color:#fff;font-size:11px;letter-spacing:.3px}
+.upd-flag.is-ok{background:#2E7D4F}
+.upd-flag.is-warn{background:#C08A2E}
+.upd-ver{font-size:27px;line-height:1.2;font-weight:600;color:#1D3E68;letter-spacing:-.4px;
+  font-variant-numeric:tabular-nums}
+.upd-name{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+.upd-note{margin:10px 0 12px;font-size:12.5px;line-height:1.75;color:var(--muted);max-width:64ch}
+.upd-btn{margin-top:13px;height:33px;font-size:13px;padding:0 16px}
+.upd-steps{margin:0;padding-left:17px;font-size:12px;line-height:1.7;color:var(--muted)}
+.upd-steps li{margin:4px 0}
+.upd-steps code,.upd-notes code{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11.5px;
   background:#fff;border:1px solid var(--soft);border-radius:2px;padding:0 3px;color:#3A4A5E}
-.rel-hero-side .btn-block{margin-top:10px}
-
-.rel-list{display:block}
-.rel-item{padding:13px 16px;border-top:1px solid var(--soft)}
-.rel-item:first-child{border-top:none}
-.rel-item.is-current{background:var(--alt);box-shadow:inset 3px 0 0 var(--brand)}
-.rel-item-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.rel-item-ver{font-size:15px;font-weight:600;color:#24466F;font-variant-numeric:tabular-nums}
-.rel-item-date{margin-left:auto}
-.rel-notes{margin:8px 0 9px;font-size:12.5px;line-height:1.8}
-.rel-notes h1,.rel-notes h2,.rel-notes h3{font-size:13.5px;margin:10px 0 5px}
-.rel-notes ul,.rel-notes ol{margin-bottom:7px}
-.rel-item-dl{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.rel-thread{margin-left:auto}
+.upd-last{margin:4px 0 6px;font-size:13px;color:#24466F;font-variant-numeric:tabular-nums}
+.upd-notes{font-size:12.5px}
+.upd-foot{margin:4px 0 0}
 
 @media (max-width:760px){
-  .rel-hero{flex-direction:column}
-  .rel-hero-side{flex:none;border-left:none;border-top:1px solid var(--soft)}
-  .rel-hero-ver{font-size:24px}
-  .rel-dl-btn{flex:1 1 auto;justify-content:center}
-  .rel-item-date{flex-basis:100%;margin-left:0}
-  .rel-thread{margin-left:0}
+  .upd-card{flex-direction:column}
+  .upd-side{flex:none;border-left:none;border-top:1px solid var(--soft)}
+  .upd-ver{font-size:23px}
+  .upd-btn{width:100%;justify-content:center}
 }
-/* 版本发布（后台）：一版一块，第一行是身份与两个开关，后面两行分别放两个包的
-   地址/体积/MD5。窄屏一律单列，避免 MD5 被挤成两行看不清。 */
-.admin-layout .rel-edit-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;
-  margin:-14px -14px 12px;padding:9px 14px;border-bottom:1px solid var(--soft);background:var(--subtle)}
-.admin-layout .rel-edit-title{margin:0;font-size:14px;font-weight:600;color:#24466F}
-.admin-layout .rel-edit-meta{display:grid;grid-template-columns:1.2fr .8fr 1fr 1fr;gap:10px}
-.admin-layout .rel-edit-file{display:grid;grid-template-columns:1fr 104px 288px;gap:10px}
-.admin-layout .rel-edit-meta .field,.admin-layout .rel-edit-file .field{margin-bottom:8px}
-@media (max-width:760px){
-  .admin-layout .rel-edit-meta,.admin-layout .rel-edit-file{grid-template-columns:1fr}
-  .admin-layout .rel-edit-head .right{margin-left:0;width:100%;justify-content:flex-start}
-}
-.rel-more{margin:7px 0 9px}
-.rel-more>summary{cursor:pointer;font-size:12px;color:var(--link);list-style:none;outline:none}
-.rel-more>summary::-webkit-details-marker{display:none}
-.rel-more>summary::before{content:"\25b8";display:inline-block;width:13px;color:var(--faint)}
-.rel-more[open]>summary::before{content:"\25be"}
-.rel-more[open]>summary{margin-bottom:5px}
-.rel-hero-lead{margin:0 0 13px;max-width:62ch;font-size:12.5px;line-height:1.75;color:var(--muted)}
-/* MD5 固定 32 位十六进制，等宽字体才能一眼看出有没有抄错位 */
-.admin-layout input[name$="[zip_md5]"],.admin-layout input[name$="[up_md5]"]{
-  font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11.5px;letter-spacing:-.2px}

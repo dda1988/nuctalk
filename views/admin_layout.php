@@ -39,7 +39,6 @@ $groups = [
     ],
     '运营' => [],
     '系统' => [
-        ['admin.releases', '版本发布', null],
         ['admin.audit', '审计日志', null],
         ['admin.plugins', '插件管理', null],
         ['admin.maintenance', '维护工具', null],
@@ -59,6 +58,8 @@ try {
 if ($groups['运营'] === []) {
     unset($groups['运营']);
 }
+// 版本更新对所有站点都有意义：比当前程序新就提醒一声，由站长自己决定升不升
+$groups['系统'] = array_merge([['admin.update', '版本更新', null]], $groups['系统']);
 $permOf = [
     'admin' => 'admin.access',
     'admin.moderation' => 'moderation.queue',
@@ -68,7 +69,7 @@ $permOf = [
     'admin.words' => 'admin.settings',
     'admin.settings' => 'admin.settings',
     'admin.nav' => 'admin.settings',
-    'admin.releases' => 'admin.settings',
+    'admin.update' => 'admin.settings',
     'admin.users' => 'admin.user',
     'admin.groups' => 'admin.user',
     'admin.audit' => 'admin.audit',

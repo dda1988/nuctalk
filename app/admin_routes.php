@@ -1144,41 +1144,25 @@ function adminPlugin(?array $me, $view): void
 }
 
 /**
- * 版本发布：前台「版本发布」页的数据源。
+ * 版本更新：看看 Gitee 上有没有比当前程序更新的发行版。
  *
- * 一版一块，整页一起提交。为什么不做「进去再编辑单条」：
- * 版本一年也就十几条，一屏能看全的时候，直接改比点进点出快；
- * 也顺便能一眼看出「哪个被标成了当前版本」。
+ * 只提醒、不代劳——程序跑在别人的虚拟主机上，自动下载和自动覆盖文件
+ * 一律不做。站长点按钮去 Gitee 自己下、自己覆盖，心里有数。
  */
-function adminReleases(?array $me, $view): void
+function adminUpdate(?array $me, $view): void
 {
     adminGuard($me, 'admin.settings');
 
+    $check = null;
     if (Util::isPost()) {
-        // 开关和记录一起提交：先落开关，未开启时前台仍然 404，但后台可以先把内容填好
-        \App\Releases::setEnabled(Util::post('release_enabled') === '1');
-        [$n, $errors, $blank] = \App\Releases::saveFrom($_POST);
-        \App\User::audit((int) $me['id'], 'release.save', null, null);
-        if ($errors !== []) {
-            Util::flash(
-                '已保存 ' . $n . ' 个版本，但有 ' . count($errors) . ' 处需要修正：'
-                . implode('；', array_slice($errors, 0, 3))
-                . (count($errors) > 3 ? '（其余同理）' : ''),
-                'warn'
-            );
-        } else {
-            $msg = '已保存 ' . $n . ' 个版本';
-            if ($blank > 0) {
-                $msg .= '，跳过 ' . $blank . ' 个空行';
-            }
-            Util::flash($msg);
-        }
-        Util::redirect('index.php?r=admin.releases');
+        // 「立即检查」按钮：无视 6 小时缓存重新拉一次（CSRF 已在入口统一校验）
+        $check = \App\Update::check(true);
+        Util::flash($check['ok'] ? '已重新检查' : '检查失败：' . $check['error'], $check['ok'] ? 'ok' : 'warn');
+        Util::redirect('index.php?r=admin.update');
     }
 
-    $rows = \App\Releases::all();
-    $current = \App\Releases::current($rows);
-    $channels = \App\Releases::CHANNELS;
-    $enabled = \App\Releases::enabled();
-    $view->adminPage('admin/releases', compact('rows', 'current', 'channels', 'enabled'), '版本发布');
+    $check = \App\Update::check();
+    $hasNew = \App\Update::hasNew($check);
+    $current = \App\Update::current();
+    $view->adminPage('admin/update', compact('check', 'hasNew', 'current'), '版本更新');
 }
