@@ -1,0 +1,31 @@
+# 运行期数据：装了站之后才会出现，绝不能进仓库
+data/config.php
+data/*.sqlite
+data/installed.lock
+data/uploads/
+data/backups/
+data/sessions/
+data/logs/*
+!data/logs/.gitkeep
+
+# 保留 data/ 的骨架与防直读文件（缺了它们 Apache 下数据库可被直接下载）
+!data/.gitkeep
+!data/.htaccess
+!data/index.html
+
+# 编辑器 / 系统杂项
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/
+.workbuddy/
+
+# 本地试跑与备份产物
+*.log
+*.bak
+*.zip
+release/
+_build/

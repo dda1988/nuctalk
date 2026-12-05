@@ -1,0 +1,7 @@
+{
+  "name": "叙核示例插件",
+  "version": "1.0.0",
+  "description": "官方示例：演示事件钩子的用法。主题发布时自动写入一条审计备注，同时在正文末尾追加提示。",
+  "author": "NucTalk contributors",
+  "hooks": ["thread.created", "content.render"]
+}

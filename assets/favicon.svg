@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="叙核 NucTalk">
+  <rect width="32" height="32" rx="6" fill="#4F72A8"/>
+  <path d="M7 12h18M7 20h18" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="12.5" cy="12" r="2.4" fill="#fff"/>
+  <circle cx="20.5" cy="20" r="2.4" fill="#fff"/>
+</svg>

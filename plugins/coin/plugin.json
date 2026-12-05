@@ -1,0 +1,20 @@
+{
+  "name": "论坛货币",
+  "version": "1.1.0",
+  "description": "站内货币：发帖 / 回帖 / 被赞获得，可用于发布付费可见内容与悬赏主题。付费段支持插入站内图片与附件，未解锁时下载直链一并拦截；两种玩法都可按版块开关。所有金额走事务与流水，作者与管理员豁免。",
+  "author": "NucTalk",
+  "admin": { "title": "论坛货币", "group": "运营" },
+  "hooks": [
+    "thread.created",
+    "post.created",
+    "post.liked",
+    "post.body",
+    "thread.badges",
+    "post.actions",
+    "thread.after_first",
+    "editor.after",
+    "editor.value",
+    "content.before_save",
+    "attachment.download"
+  ]
+}

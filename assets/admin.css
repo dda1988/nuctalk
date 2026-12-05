@@ -1,0 +1,141 @@
+/* ==========================================================================
+   叙核 NucTalk — 后台固定皮肤「经典蓝」
+   --------------------------------------------------------------------------
+   后台布局（views/admin_layout.php）只加载 assets/app.css + 本文件，
+   **不加载 themes/<主题>/style.css**。所以不管前台启用什么主题，
+   管理后台始终保持这套经典蓝，不会被前台主题污染。
+
+   本文件在 app.css 之后加载，做两件事：
+     1) 重新声明经典蓝变量 —— 即使 app.css 的默认值以后调整，后台也锁定在当前配色；
+     2) 把后台里写死的蓝色标题/链接再显式声明一次，作为明确的"后台皮肤"入口，
+        将来想整体微调后台时只改这里即可。
+
+   注意：这里只管颜色，不动布局与尺寸，布局仍由 app.css 的后台区块提供。
+   ========================================================================== */
+
+:root{
+  --bg:#E9EEF6;          /* 画布 */
+  --surface:#FFFFFF;     /* 面板 */
+  --subtle:#F1F4F9;      /* 浅底 */
+  --alt:#FAFBFD;         /* 斑马 */
+  --hover:#EEF3FA;       /* 行悬停 */
+  --brand:#4F72A8;       /* 品牌主色 */
+  --brand-d:#44648F;     /* 按下 */
+  --brand-l:#E8F0FA;     /* 品牌浅底 */
+  --line:#B9C9DE;        /* 外框 */
+  --soft:#DDE4EE;        /* 内线 */
+  --link:#1F4E79;        /* 链接 */
+  --hi-blue:#1F4E79;     /* 加亮标题 */
+  --text:#1A1F26;
+  --muted:#5C6673;
+  --faint:#8792A2;
+}
+
+/* 后台里写死的蓝色：显式锁定，作为后台皮肤的调色入口 */
+.aside .brand,
+.page-head h1,
+.panel-head h2,
+.main-top,
+.dash-num,
+.fsec-t,
+.fcard-h .fh-main b,
+.poll-head b,
+.compose-block legend,
+.error-page h1,
+.profile-id h1,
+.install-head h1,
+.install-success h2,
+.maint-box h1,
+.auth-head h1,
+.logo .word{
+  color:#1D3E68;
+}
+.panel-head h2,
+.main-top,
+.dash-num,
+.fsec-t,
+.poll-head b,
+.compose-block legend,
+.error-page h1{
+  color:#24466F;
+}
+.fname,
+.auth-name,
+.conv-top b,
+.msg-peer,
+.markdown-body th,
+.tmeta b{
+  color:#1F4E79;
+}
+
+/* 公告在后台也走经典蓝细条 */
+.ann-slim{background:#F5F7FB;border-bottom:1px solid #E4EAF3;color:#43608A}
+.ann-slim button{color:#6D86A8}
+.ann-slim button:hover{background:#E7EDF7}
+.ann-banner{background:#4A6C9E;color:#fff}
+
+/* ==========================================================================
+   概览 · 部署安全自检的风险说明块
+   --------------------------------------------------------------------------
+   以前是一整段带行内样式的散文，字号行距全靠手写，读起来像报错日志。
+   这里收成三段式：顶部红条（结论 + 证据）、会漏什么（两列卡片）、
+   标准修法（代码块）、降风险步骤（编号条）、底部影响范围。
+   颜色只借用既有变量，后台换肤时不用改这里。
+   ========================================================================== */
+.dg-fix{margin:0 14px 14px;border:1px solid #E2C3BF;border-radius:var(--r);background:#FFFCFB;overflow:hidden}
+
+/* 自检结果两行：标签固定宽、值占满剩余，长文件名换行不顶出面板 */
+.dg-status{padding:2px 14px 4px}
+.dg-srow{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed var(--soft);font-size:12.5px}
+.dg-srow:last-child{border-bottom:none}
+.dg-srow>span{flex:0 0 132px;color:var(--faint)}
+.dg-srow strong{flex:1;min-width:0;font-weight:500;color:var(--text);word-break:break-all}
+.dg-srow code{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11.5px;
+  background:var(--alt);border:1px solid var(--soft);border-radius:2px;padding:1px 5px;color:#44536A}
+.dg-srow em{font-style:normal;margin-left:2px;font-size:11.5px;color:var(--faint)}
+.dg-hd{display:flex;align-items:flex-start;gap:9px;padding:9px 12px;background:#FBEFEE;border-bottom:1px solid #EFD5D1}
+.dg-flag{flex:none;margin-top:1px;padding:2px 6px;border-radius:2px;background:#B3261E;color:#fff;
+  font-size:11px;font-weight:600;line-height:1.5}
+.dg-hd-tx{min-width:0;font-size:12px;line-height:1.7;color:#6F3A34}
+.dg-hd-tx b{color:#8E2A22;font-weight:600}
+.dg-hd-tx span{display:block;margin-top:1px;color:#7C4A44}
+.dg-fix code{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11.5px;line-height:1.5;
+  padding:0 3px;border-radius:2px;background:#fff;border:1px solid #E8D2CE;color:#7A3B36}
+
+.dg-sec{padding:9px 12px 10px;border-bottom:1px solid var(--soft)}
+.dg-sec h3{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:0 0 7px;
+  font-size:12px;font-weight:600;color:#24466F}
+.dg-hint{font-size:11px;font-weight:400;color:var(--faint)}
+
+.dg-leak{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:0;padding:0;list-style:none}
+.dg-leak li{border:1px solid var(--soft);border-radius:var(--r);background:var(--alt);padding:6px 9px 7px}
+/* 条数为奇数时（SQLite 站 3 条），最后一条占满整行，不留半格空洞 */
+.dg-leak li:last-child:nth-child(odd){grid-column:1/-1}
+.dg-leak-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dg-leak-h b{font-size:12px;font-weight:600;color:var(--text)}
+.dg-leak-h code{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  background:#fff;border:1px solid var(--soft);color:#44536A;font-size:11px}
+.dg-leak p{margin:3px 0 0;font-size:11.5px;line-height:1.65;color:var(--muted)}
+.dg-leak p code{background:#fff;border:1px solid var(--soft);color:#44536A;font-size:11px}
+
+.dg-code{margin:0;padding:8px 11px;border:1px solid var(--soft);border-radius:var(--r);background:var(--subtle);
+  font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11.5px;line-height:1.75;color:#33465C;overflow:auto}
+.dg-tip{margin:7px 0 0;font-size:11.5px;line-height:1.7;color:var(--faint)}
+.dg-tip code{background:var(--alt);border:1px solid var(--soft);color:#44536A}
+
+.dg-steps{display:grid;gap:5px;margin:0;padding:0;list-style:none;counter-reset:dg}
+.dg-steps li{display:flex;align-items:flex-start;gap:7px;font-size:11.5px;line-height:1.7;color:var(--muted)}
+.dg-steps li::before{content:counter(dg);counter-increment:dg;flex:none;
+  width:15px;height:15px;margin-top:2px;border-radius:50%;background:var(--brand-l);color:var(--brand-d);
+  font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.dg-steps li b{flex:none;font-weight:600;color:var(--text)}
+.dg-steps li span{min-width:0}
+.dg-steps code{background:var(--alt);border:1px solid var(--soft);color:#44536A}
+
+.dg-ft{padding:8px 12px;background:var(--subtle);font-size:11.5px;line-height:1.7;color:var(--muted)}
+.dg-ft b{color:#8E2A22}
+@media(max-width:760px){
+  .dg-leak{grid-template-columns:1fr}
+  .dg-steps li{flex-wrap:wrap;gap:3px 7px}
+  .dg-srow>span{flex-basis:96px}
+}

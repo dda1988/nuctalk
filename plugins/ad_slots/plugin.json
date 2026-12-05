@@ -1,0 +1,8 @@
+{
+  "name": "广告位",
+  "version": "1.0.0",
+  "description": "在页面顶部通栏、版块列表上方、主题首帖下方与页脚投放自定义 HTML 广告，支持起止时间与排序。",
+  "author": "NucTalk",
+  "admin": { "title": "广告位", "group": "运营" },
+  "hooks": ["layout.after_header", "forum.above_list", "thread.after_first", "layout.before_footer"]
+}

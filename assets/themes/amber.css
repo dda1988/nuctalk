@@ -1,0 +1,5 @@
+/* 叙核主题：暖阳（浅色）— 覆盖主色变量 */
+:root{
+  --brand:#a8622a; --brand-dark:#8a4e1f; --brand-light:#f9eee3;
+  --bg:#f7f2ea; --border:#e6d9c8;
+}

@@ -1,0 +1,8 @@
+{
+  "name": "首页轮播与榜单",
+  "version": "1.1.0",
+  "description": "首页顶部图片轮播 + 热门 / 精华 / 最新三栏榜单。轮播支持手动上传，也支持按来源自动从帖子取图；含排序、启停与自动播放间隔。",
+  "author": "NucTalk",
+  "admin": { "title": "首页轮播", "group": "运营" },
+  "hooks": ["home.above"]
+}

@@ -1,0 +1,75 @@
+/* 素白（white）— 纯白画布 + 墨灰文字 + 细线框
+ *
+ * 用法：复制本目录改名即可改主题。
+ *   1) 配色：只改下面 :root 里的变量，影响前台所有页面；
+ *   2) 结构：改 views/ 下对应模板；不想改的模板可以直接删掉，自动回退核心版本；
+ *      但注意：保留了副本的模板不会跟随核心升级，升级后建议比对差异。
+ *
+ * 本文件在 assets/app.css 之后加载，所以同样的选择器写在这里就能覆盖核心样式。
+ * 管理后台固定经典蓝（assets/admin.css），不加载本文件，所以下面只处理前台。
+ */
+:root{
+  /* 层次：画布与面板都接近纯白，只靠 1px 细线和极浅底色区分 */
+  --bg:#FFFFFF;          /* 页面画布：纯白 */
+  --surface:#FFFFFF;     /* 面板：纯白 */
+  --subtle:#F7F8FA;      /* 浅底：分区条、表头辅助 */
+  --alt:#FBFBFC;         /* 斑马纹 */
+  --hover:#F2F4F7;       /* 行悬停 */
+  --brand:#2F3439;       /* 主色：墨灰（白字对比 11:1） */
+  --brand-d:#1D2126;     /* 悬停/按下 */
+  --brand-l:#EEF0F2;     /* 品牌浅底 */
+  --line:#DDE1E6;        /* 容器外框 */
+  --soft:#E9ECF0;        /* 内部分隔线 */
+  --link:#343B44;        /* 正文链接：深灰 */
+  --text:#1B1F24;        /* 正文 */
+  --muted:#606973;       /* 次要文字 */
+  --faint:#98A0AA;       /* 更淡的文字 */
+  --ok:#1E6B3A;
+  --warn:#8A5A00;
+  --danger:#B3261E;
+  --hi-red:#B3261E;
+  --hi-blue:#343B44;
+  --hi-green:#1E6B3A;
+  --hi-orange:#A35A00;
+  --r:4px;
+}
+
+/* 核心 app.css 里写死的蓝色标题 / 链接，这里统一改成墨灰（仅前台） */
+.logo .word,
+.page-head h1,
+.panel-head h2,
+.profile-id h1,
+.auth-head h1,
+.install-head h1,
+.install-success h2,
+.maint-box h1,
+.error-page h1,
+.dash-num,
+.fsec-t,
+.poll-head b,
+.compose-block legend,
+.compose-forum strong,
+.fname,
+.auth-name,
+.conv-top b,
+.msg-peer,
+.markdown-body th{
+  color:#2F3439;
+}
+.fname:hover,
+.auth-name:hover{color:#1D2126}
+
+/* 公告三种版式：把蓝底/黄底改成灰阶，和纯白画布一致 */
+.ann-slim{background:#F8F9FA;border-bottom:1px solid var(--soft);color:#4A535D}
+.ann-slim button{color:#7A848F}
+.ann-slim button:hover{background:#EDF0F3}
+.ann-banner{background:#2F3439;color:#fff}
+.ann-banner button{color:#fff}
+.ann-banner button:hover{background:rgba(255,255,255,.14)}
+.ann-card{background:#F8F9FA;border:1px solid var(--soft);color:#4A535D}
+.ann-card .ann-tag{background:#E8EBEF;color:#4A535D}
+.ann-card button{color:#8A939D}
+
+/* 让白底更"透气"：分割线更轻 */
+.panel-head{background:var(--subtle)}
+hr{border-top-color:var(--soft)}

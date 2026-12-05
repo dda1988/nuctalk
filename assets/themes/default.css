@@ -1,0 +1,5 @@
+/* 叙核主题：经典蓝（浅色）— 默认主色，与 app.css 一致 */
+:root{
+  --brand:#2b6cb0; --brand-dark:#245582; --brand-light:#ebf3fb;
+  --bg:#f5f7fa; --border:#dfe4ea;
+}

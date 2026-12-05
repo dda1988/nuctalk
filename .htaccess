@@ -1,0 +1,38 @@
+# 叙核 Nuctalk — Apache 站点根目录防护
+#
+# data/ 里放着 SQLite 数据库、config.php（含数据库密码）、上传附件与备份。
+# data/.htaccess 已经做过一次拒绝，这里再从站点根目录兜一层：
+# 即使服务器没有读取子目录 .htaccess 的权限，也不会把 /data/nuctalk.sqlite 吐出去。
+#
+# 需要 Apache 允许 .htaccess 生效（AllowOverride All / FileInfo）。
+# 用 Nginx 或 Caddy 的话看 INSTALL.txt「Web 服务器防护」一节。
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # 整个 data/ 目录不可直接访问
+    RewriteRule ^data(/|$) - [F,L]
+
+    # 备份、日志、数据库文件无论放在哪都不许下载
+    RewriteRule \.(sqlite3?|db|bak|log|ini)$ - [F,L]
+
+    # 版本库目录里的文件名不带点，FilesMatch "^\." 拦不住 /.git/config，按 URL 路径再挡一次
+    RewriteRule ^\.(git|svn|hg)(/|$) - [F,L]
+</IfModule>
+
+<IfModule mod_authz_core.c>
+    <FilesMatch "\.(sqlite3?|db|bak|log)$">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+
+# 隐藏文件不要暴露
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

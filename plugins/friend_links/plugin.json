@@ -1,0 +1,8 @@
+{
+  "name": "友情链接",
+  "version": "1.0.0",
+  "description": "页脚友链栏 + 独立友链页，支持文字/Logo、简介、排序与启停。",
+  "author": "NucTalk",
+  "admin": { "title": "友情链接", "group": "运营" },
+  "hooks": ["layout.before_footer"]
+}
