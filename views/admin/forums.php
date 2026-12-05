@@ -16,6 +16,7 @@ if (! defined('NUCTALK_ROOT')) {
  * @var int|false $firstCat
  * @var array $accessGroups @var array $deniedGroups @var array $moderatorIds @var array $moderatorUsers
  * @var array $denyCounts @var array $modCounts
+ * @var array|null $postGate @var array $gateCounts @var int[] $gatedIds
  */
 use Core\Util;
 
@@ -184,12 +185,21 @@ $moveForm = static function (string $id, bool $up, bool $down, string $what): st
       <?php
       $denyN = count($deniedGroups);
       $modN = count($moderatorIds);
+      // null = 没启用发帖组限制；数组 = 启用，键是允许发帖的组 slug
+      $gateOn = is_array($postGate);
+      $gateN = $gateOn ? count($postGate) : 0;
+      // 游客与「等待验证」本来就发不了帖，不放进白名单让人误解
+      $postGroups = array_values(array_filter(
+          $accessGroups,
+          static fn (array $g): bool => in_array((string) $g['tier'], ['member', 'moderator'], true)
+      ));
       ?>
-      <details class="fsec" <?= ($denyN > 0 || $modN > 0 || (int) ($edit['moderate'] ?? 0) === 1) ? 'open' : '' ?>>
+      <details class="fsec" <?= ($denyN > 0 || $modN > 0 || $gateOn || (int) ($edit['moderate'] ?? 0) === 1) ? 'open' : '' ?>>
         <summary>
           访问与审核
           <span class="fsec-sum">
             <?= (int) ($edit['moderate'] ?? 0) === 1 ? '发帖需审核' : '发帖直接公开' ?>
+            · <?= $gateOn ? ($gateN > 0 ? '可发帖 ' . $gateN . ' 组' : '只读') : '不限发帖组' ?>
             · 禁止 <?= $denyN ?> 组 · 版主 <?= $modN ?> 人
           </span>
         </summary>
@@ -199,6 +209,41 @@ $moveForm = static function (string $id, bool $up, bool $down, string $what): st
             本版新主题与新回复先进入「审核队列」，放行后才公开
           </label>
           <p class="hint">管理组（版主 / 管理员 / 创始人）不受这里与「用户组」「全站审核」的限制，始终直接发布。三处任意一处打开都会生效。</p>
+
+          <div class="field">
+            <span>可发帖的用户组<em>只控制「发新主题」和「回复」，不影响浏览</em></span>
+            <label class="check-inline">
+              <input type="checkbox" name="post_gate" value="1" id="postGateOn" <?= $gateOn ? 'checked' : '' ?>>
+              启用发帖组限制（只有下面勾选的用户组能在本版发帖）
+            </label>
+            <div class="check-groups" id="postGateGroups">
+              <?php foreach ($postGroups as $pg): ?>
+                <?php $pSlug = (string) $pg['slug']; ?>
+                <label class="check-inline">
+                  <input type="checkbox" name="post_groups[]" value="<?= Util::e($pSlug) ?>"
+                    <?= $gateOn && array_key_exists($pSlug, $postGate) ? 'checked' : '' ?>>
+                  <?= Util::e((string) $pg['name']) ?>
+                </label>
+              <?php endforeach ?>
+            </div>
+            <p class="hint">
+              管理员与创始人始终可以发帖，不受此限制（所以一个组都不勾，本版就是「只读版块」，适合公告、归档）。
+              游客与「等待验证」本来就没有发帖权限，不在名单里。勾选的组仍要满足「用户组 → 发帖」的总开关。
+            </p>
+            <script>
+            (function () {
+              var on = document.getElementById('postGateOn');
+              var box = document.getElementById('postGateGroups');
+              if (!on || !box) return;
+              function sync() {
+                box.style.opacity = on.checked ? '' : '.45';
+                box.querySelectorAll('input').forEach(function (i) { i.disabled = !on.checked; });
+              }
+              on.addEventListener('change', sync);
+              sync();
+            })();
+            </script>
+          </div>
 
           <div class="field">
             <span>禁止访问的用户组<em>勾选后，该组打开本版会被拒绝（403），首页也不再列出</em></span>
@@ -300,6 +345,10 @@ $moveForm = static function (string $id, bool $up, bool $down, string $what): st
               <span class="fr-slug mono">/<?= Util::e((string) $f['slug']) ?></span>
               <?php if ((string) $f['status'] === 'closed'): ?><span class="tag-label warn">已关闭</span><?php endif ?>
               <?php if ((int) ($f['moderate'] ?? 0) === 1): ?><span class="tag-label">需审核</span><?php endif ?>
+              <?php if (in_array($fid, $gatedIds, true)): ?>
+                <?php $gn = (int) ($gateCounts[$fid] ?? 0); ?>
+                <span class="tag-label"><?= $gn > 0 ? '可发帖 ' . $gn . ' 组' : '只读' ?></span>
+              <?php endif ?>
             </div>
             <div class="fr-meta">
               <?= (int) $f['thread_count'] ?> 主题 · <?= (int) $f['post_count'] ?> 帖

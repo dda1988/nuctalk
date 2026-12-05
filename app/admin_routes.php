@@ -160,6 +160,12 @@ function adminForums(?array $me, $view): void
                 if ($savedId > 0) {
                     \App\Forum::saveDeniedGroups($savedId, (array) Util::post('deny_groups', []));
                     \App\Forum::saveModerators($savedId, (array) Util::post('moderators', []));
+                    // 可发帖用户组：勾了「启用」才写白名单，取消勾选就整段删掉
+                    \App\Forum::savePostGate(
+                        $savedId,
+                        (string) Util::post('post_gate', '') === '1',
+                        (array) Util::post('post_groups', [])
+                    );
                     \App\User::audit((int) $me['id'], 'forum.access', 'forum', $savedId);
                 }
             }
@@ -252,6 +258,8 @@ function adminForums(?array $me, $view): void
         static fn (array $g): bool => ! in_array((string) $g['tier'], ['admin', 'founder'], true)
     ));
     $deniedGroups = $editId > 0 ? \App\Forum::deniedGroupSlugs($editId) : [];
+    // null = 未启用发帖组限制；[] = 已启用但没勾任何组（仅管理层可发）
+    $postGate = $editId > 0 ? \App\Forum::postGate($editId) : null;
     $moderatorIds = $editId > 0 ? \App\Forum::moderatorIds($editId) : [];
     $moderatorUsers = DB::all("SELECT id, username, status FROM users WHERE role = 'moderator' ORDER BY username");
     // 列表页的「访问限制」摘要：一次聚合，别在循环里逐个版块查
@@ -267,9 +275,22 @@ function adminForums(?array $me, $view): void
     foreach (DB::all('SELECT forum_id, COUNT(*) AS c FROM forum_moderators GROUP BY forum_id') as $r) {
         $modCounts[(int) $r['forum_id']] = (int) $r['c'];
     }
+    // 发帖组限制的列表摘要：哪些版块启用了、各允许几个组
+    $gateCounts = [];
+    foreach (DB::all(
+        "SELECT forum_id, COUNT(*) AS c FROM forum_permissions
+         WHERE subject_type = 'group' AND permission_key = 'post.gate'
+         GROUP BY forum_id"
+    ) as $r) {
+        $gateCounts[(int) $r['forum_id']] = (int) $r['c'];
+    }
+    $gatedIds = array_map('intval', array_column(DB::all(
+        "SELECT forum_id FROM forum_permissions
+         WHERE subject_type = 'forum' AND permission_key = 'post.gate'"
+    ), 'forum_id'));
     $view->adminPage('admin/forums', compact(
         'forums', 'edit', 'firstCat', 'accessGroups', 'deniedGroups', 'moderatorIds', 'moderatorUsers',
-        'denyCounts', 'modCounts'
+        'denyCounts', 'modCounts', 'postGate', 'gateCounts', 'gatedIds'
     ), '版块管理');
 }
 

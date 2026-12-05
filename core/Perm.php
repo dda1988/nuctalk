@@ -132,6 +132,19 @@ final class Perm
             }
         }
 
+        // 版块级「可发帖用户组」：站长勾了白名单就只认名单。
+        // 管理层（管理员 / 创始人）不受限；版主若没被勾上，同样不能发——
+        // 白名单是显式配置，页面上「版主」这个组是可以自己勾的。
+        if ($forumId !== null && in_array($key, ['forum.post', 'thread.create', 'thread.reply'], true)) {
+            $gate = \App\Forum::postGate($forumId);
+            if ($gate !== null && ! in_array($tier, ['admin', 'founder'], true)) {
+                $slug = (string) (\App\Group::of($user)['slug'] ?? '');
+                if (! array_key_exists($slug, $gate)) {
+                    return false;
+                }
+            }
+        }
+
         // 版主：版务权限必须限定在自己名下的版块。
         // 放在 forum_permissions 之后：站长显式 allow 的版本优先。
         if ($forumId !== null && $forumId > 0 && $tier === 'moderator'

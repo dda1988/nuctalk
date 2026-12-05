@@ -586,6 +586,10 @@ $logLabel = [
 </section>
 <?php elseif ($closed): ?>
 <section class="panel"><div class="empty"><b>主题已锁定</b>不能再回复，如需继续讨论请联系版主。</div></section>
+<?php elseif ($me && \App\Forum::postGateBlocks($me, (int) $fid)): ?>
+  <?php $gateNames = array_values((array) \App\Forum::postGate((int) $fid)); ?>
+  <section class="panel"><div class="empty"><b>本版限组发帖</b>只有
+    <?= $gateNames ? Util::e(implode('、', $gateNames)) : '管理员与创始人' ?> 可以在本版发帖，你所在的用户组不在名单里。</div></section>
 <?php endif ?>
 
 <?php if (! empty($modLogs)): ?>

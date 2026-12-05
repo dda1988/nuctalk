@@ -31,6 +31,24 @@ $me = \Core\Auth::user();
     <?php endif ?>
   </div>
 
+  <?php
+  // 站长给本版配了「可发帖的用户组」时，把规则写在版块头上，
+  // 免得会员找不到「发新主题」按钮还以为是 bug。
+  $gate = \App\Forum::postGate((int) $forum['id']);
+  ?>
+  <?php if ($gate !== null): ?>
+    <div class="fgate-note">
+      <?php if ($gate): ?>
+        <span>本版发帖权限：仅 <?= Util::e(implode('、', array_values($gate))) ?> 可以发新主题与回复</span>
+      <?php else: ?>
+        <span>本版为只读版块：只有管理员与创始人可以发帖</span>
+      <?php endif ?>
+      <?php if ($me && \App\Forum::postGateBlocks($me, (int) $forum['id'])): ?>
+        <span class="faint">· 你所在的用户组不在名单里</span>
+      <?php endif ?>
+    </div>
+  <?php endif ?>
+
   <?= \Core\Hook::apply('forum.above_list', '') ?>
 
   <div class="tlist">

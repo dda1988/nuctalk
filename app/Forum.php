@@ -153,6 +153,8 @@ final class Forum
 
     /** @var array<string,bool> 本次请求内的「禁止访问」判定缓存（首页一次要问几十个版块） */
     private static array $blockCache = [];
+    /** 版块「可发帖用户组」缓存：forumId → null(未限制) / [slug => 组名] */
+    private static array $gateCache = [];
 
     /** 是否是某个版块的「本版版主」 */
     public static function isModerator(int $forumId, int $userId): bool
@@ -294,6 +296,115 @@ final class Forum
             }
         });
         self::$blockCache = [];
+    }
+
+    /**
+     * 本版「可发帖用户组」名单。
+     *
+     * 存法：forum_permissions 里 permission_key = 'post.gate'，
+     *   - subject_type='forum'、subject_id='*'  这一行是「已启用限制」的标记；
+     *   - subject_type='group'、subject_id=组 slug 的是允许发帖的组。
+     *
+     * @return array<string,string>|null null = 未启用限制（按各用户组权限表走）；
+     *                                    [] = 已启用但一个组都没勾，即只有管理层能发
+     */
+    public static function postGate(int $forumId): ?array
+    {
+        if ($forumId <= 0) {
+            return null;
+        }
+        if (array_key_exists($forumId, self::$gateCache)) {
+            return self::$gateCache[$forumId];
+        }
+        try {
+            $on = (int) DB::scalar(
+                "SELECT COUNT(*) FROM forum_permissions
+                 WHERE forum_id = ? AND subject_type = 'forum' AND permission_key = 'post.gate'",
+                [$forumId]
+            );
+            if ($on === 0) {
+                return self::$gateCache[$forumId] = null;
+            }
+            $rows = DB::all(
+                "SELECT p.subject_id AS slug, COALESCE(g.name, p.subject_id) AS name
+                 FROM forum_permissions p
+                 LEFT JOIN user_groups g ON g.slug = p.subject_id
+                 WHERE p.forum_id = ? AND p.subject_type = 'group' AND p.permission_key = 'post.gate'
+                 ORDER BY g.position, p.id",
+                [$forumId]
+            );
+            $out = [];
+            foreach ($rows as $r) {
+                $out[(string) $r['slug']] = (string) $r['name'];
+            }
+            return self::$gateCache[$forumId] = $out;
+        } catch (\Throwable $e) {
+            // 迁移还没跑到这一步时按「不限制」处理，别让前台整体 500
+            return self::$gateCache[$forumId] = null;
+        }
+    }
+
+    /**
+     * 覆写「可发帖用户组」。
+     *
+     * $enabled=false 表示不限制：整段规则删掉，回到按用户组权限表判断。
+     * 管理层（管理员 / 创始人）不可选也不可被限制——他们在 Perm::can 里直接放行，
+     * 所以即使表单里塞进来也一律丢掉。
+     *
+     * @param string[] $slugs
+     */
+    public static function savePostGate(int $forumId, bool $enabled, array $slugs): void
+    {
+        if ($forumId <= 0) {
+            return;
+        }
+        $valid = [];
+        foreach (DB::all('SELECT slug, tier FROM user_groups') as $g) {
+            if (in_array((string) $g['tier'], ['admin', 'founder'], true)) {
+                continue;
+            }
+            $valid[] = (string) $g['slug'];
+        }
+        $picked = array_values(array_unique(array_intersect(array_map('strval', $slugs), $valid)));
+        $now = gmdate('Y-m-d H:i:s');
+        DB::tx(function () use ($forumId, $enabled, $picked, $now) {
+            DB::run(
+                "DELETE FROM forum_permissions WHERE forum_id = ? AND permission_key = 'post.gate'",
+                [$forumId]
+            );
+            if (! $enabled) {
+                return;
+            }
+            DB::insert('forum_permissions', [
+                'forum_id' => $forumId, 'subject_type' => 'forum', 'subject_id' => '*',
+                'permission_key' => 'post.gate', 'effect' => 'allow', 'created_at' => $now,
+            ]);
+            foreach ($picked as $slug) {
+                DB::insert('forum_permissions', [
+                    'forum_id' => $forumId, 'subject_type' => 'group', 'subject_id' => $slug,
+                    'permission_key' => 'post.gate', 'effect' => 'allow', 'created_at' => $now,
+                ]);
+            }
+        });
+        self::$gateCache = [];
+    }
+
+    /**
+     * 当前用户能否在本版发帖（只看发帖组限制，其余权限照常判断）。
+     * 给视图用：禁用「发新主题」按钮后，还要告诉访客为什么不给发。
+     */
+    public static function postGateBlocks(?array $user, int $forumId): bool
+    {
+        $gate = self::postGate($forumId);
+        if ($gate === null) {
+            return false;
+        }
+        $tier = (string) ($user['role'] ?? 'guest');
+        if (in_array($tier, ['admin', 'founder'], true)) {
+            return false;
+        }
+        $slug = (string) (Group::of($user)['slug'] ?? '');
+        return ! array_key_exists($slug, $gate);
     }
 
     /**
