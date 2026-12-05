@@ -76,15 +76,17 @@ http://你的域名/install.php
 php -S 127.0.0.1:8080 router.php
 ```
 
-> **Nginx / Caddy 用户必看**：`data/` 里有 SQLite 数据库、`config.php`（含数据库密码）和上传附件，它们就在网站根目录下。Apache / IIS 靠包内 `.htaccess` / `web.config` 拦截，**Nginx 和 Caddy 默认把 `data/` 当普通静态目录，不配规则等于把数据库公开**。
->
-> ```nginx
-> location ^~ /data/ { deny all; }
-> location ~ ^/(core|app|views)/ { deny all; return 404; }
-> location ~ /\. { deny all; return 404; }
-> ```
->
-> 配完登录后台 → 概览 →「部署安全自检」，显示「已禁止直接访问」才算过关。细节见 [INSTALL.txt](INSTALL.txt)。
+### ⚠ Nginx / Caddy 用户必看
+
+`data/` 里有 SQLite 数据库、`config.php`（含数据库密码）和上传附件，它们就在网站根目录下。Apache / IIS 靠包内 `.htaccess` / `web.config` 拦截，**Nginx 和 Caddy 默认把 `data/` 当普通静态目录，不配规则等于把数据库公开**。
+
+```nginx
+location ^~ /data/ { deny all; }
+location ~ ^/(core|app|views)/ { deny all; return 404; }
+location ~ /\. { deny all; return 404; }
+```
+
+配完登录后台 → 概览 →「部署安全自检」，显示「已禁止直接访问」才算过关。细节见 [INSTALL.txt](INSTALL.txt)。
 
 ## 环境要求
 
