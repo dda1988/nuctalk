@@ -262,6 +262,8 @@ final class Markdown
         $inUl = false;
         $inOl = false;
         $inQuote = false;
+        $liIdx = null;   // 最近的 <li> 在 $out 里的下标，用于懒续行
+        $pIdx = null;    // 最近的 <p> 下标，用于把连续普通行併成一段
         foreach ($lines as $line) {
             // 代码块占位单独成行
             if (preg_match('/^\x00BLOCK(\d+)\x00$/', $line, $m)) {
@@ -269,6 +271,7 @@ final class Markdown
                 if ($inOl) { $out[] = '</ol>'; $inOl = false; }
                 if ($inQuote) { $out[] = '</blockquote>'; $inQuote = false; }
                 $out[] = $blocks[(int) $m[1]];
+                $pIdx = null;
                 continue;
             }
             // 表格占位：自身就是块级元素，和代码块一样独立成块
@@ -277,6 +280,7 @@ final class Markdown
                 if ($inOl) { $out[] = '</ol>'; $inOl = false; }
                 if ($inQuote) { $out[] = '</blockquote>'; $inQuote = false; }
                 $out[] = $tables[(int) $m[1]] ?? '';
+                $pIdx = null;
                 continue;
             }
             // 引用卡片占位：自身就是块级元素，单独成块输出，不能再包 <p>
@@ -285,10 +289,16 @@ final class Markdown
                 if ($inOl) { $out[] = '</ol>'; $inOl = false; }
                 if ($inQuote) { $out[] = '</blockquote>'; $inQuote = false; }
                 $out[] = $quoteBlocks[(int) $m[1]] ?? '';
+                $pIdx = null;
                 continue;
             }
             // 标题
             if (preg_match('/^(#{1,6})\s+(.*)$/', $line, $m)) {
+                if ($inUl) { $out[] = '</ul>'; $inUl = false; }
+                if ($inOl) { $out[] = '</ol>'; $inOl = false; }
+                if ($inQuote) { $out[] = '</blockquote>'; $inQuote = false; }
+                $liIdx = null;
+                $pIdx = null;
                 $n = strlen($m[1]);
                 $out[] = "<h{$n}>{$m[2]}</h{$n}>";
                 continue;
@@ -298,6 +308,8 @@ final class Markdown
                 if ($inOl) { $out[] = '</ol>'; $inOl = false; }
                 if (! $inUl) { $out[] = '<ul>'; $inUl = true; }
                 $out[] = '<li>' . $m[1] . '</li>';
+                $liIdx = count($out) - 1;
+                $pIdx = null;
                 continue;
             }
             // 有序列表
@@ -305,17 +317,21 @@ final class Markdown
                 if ($inUl) { $out[] = '</ul>'; $inUl = false; }
                 if (! $inOl) { $out[] = '<ol>'; $inOl = true; }
                 $out[] = '<li>' . $m[1] . '</li>';
+                $liIdx = count($out) - 1;
+                $pIdx = null;
                 continue;
             }
             // 引用
             if (preg_match('/^&gt;\s?(.*)$/', $line, $m)) {
                 if (! $inQuote) { $out[] = '<blockquote>'; $inQuote = true; }
                 $out[] = $m[1];
+                $pIdx = null;
                 continue;
             }
             // 分隔线
             if (preg_match('/^\s*(-{3,}|\*{3,}|_{3,})\s*$/', $line)) {
                 $out[] = '<hr>';
+                $pIdx = null;
                 continue;
             }
             // 空行
@@ -323,13 +339,29 @@ final class Markdown
                 if ($inUl) { $out[] = '</ul>'; $inUl = false; }
                 if ($inOl) { $out[] = '</ol>'; $inOl = false; }
                 if ($inQuote) { $out[] = '</blockquote>'; $inQuote = false; }
+                $liIdx = null;
+                $pIdx = null;
+                continue;
+            }
+            // 列表项的懒续行：紧跟在「- x」后面的普通行仍属于这一项
+            // （CommonMark 的 lazy continuation）。不这么处理的话，
+            // 「- 第一条\n  接着写」会变成 列表 + 段落，长说明全被切断。
+            if (($inUl || $inOl) && $liIdx !== null) {
+                $out[$liIdx] = substr($out[$liIdx], 0, -5) . '<br>' . $line . '</li>';
                 continue;
             }
             // 普通段落
             if ($inUl) { $out[] = '</ul>'; $inUl = false; }
             if ($inOl) { $out[] = '</ol>'; $inOl = false; }
             if ($inQuote) { $out[] = '</blockquote>'; $inQuote = false; }
+            // 连续的普通行是同一段（Markdown 里换行不等于分段，分段靠空行）。
+            // 论坛语境下保留换行：段内用 <br>，不然用户敲的回车会全丢。
+            if ($pIdx !== null) {
+                $out[$pIdx] = substr($out[$pIdx], 0, -4) . '<br>' . $line . '</p>';
+                continue;
+            }
             $out[] = '<p>' . $line . '</p>';
+            $pIdx = count($out) - 1;
         }
         if ($inUl) $out[] = '</ul>';
         if ($inOl) $out[] = '</ol>';
