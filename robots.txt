@@ -7,5 +7,6 @@ Disallow: /index.php?r=message.view
 Disallow: /index.php?r=messages
 Allow: /
 
-# 安装向导会在此文件末尾写入带绝对地址的 Sitemap 行。
-# 若缺失，可手动补充：Sitemap: https://你的域名/index.php?r=sitemap
+# The installer rewrites this file and appends an absolute Sitemap line
+# for your domain. If that line is missing, add it by hand, e.g.:
+# Sitemap: https://your-domain/index.php?r=sitemap

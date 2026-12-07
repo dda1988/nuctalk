@@ -369,6 +369,7 @@ function routeRobots(): void
     echo "User-agent: *\n"
         . "Disallow: /index.php?r=admin\n"
         . "Disallow: /index.php?r=user.settings\n"
+        . "Disallow: /index.php?r=user.password\n"
         . "Disallow: /index.php?r=user.sessions\n"
         . "Disallow: /index.php?r=message.view\n"
         . "Disallow: /index.php?r=messages\n"

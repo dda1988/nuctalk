@@ -177,18 +177,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $step === '2') {
             $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
             $scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
             $abs = $scheme . '://' . $host . $baseUrl;
+            $GLOBALS['__robotsSitemap'] = $abs . '/index.php?r=sitemap';
             $robots = "User-agent: *\n"
                 . "Disallow: /index.php?r=admin\n"
                 . "Disallow: /index.php?r=user.settings\n"
-                . "Disallow: /index.php?r=user.settings\n"
+                . "Disallow: /index.php?r=user.password\n"
                 . "Disallow: /index.php?r=user.sessions\n"
                 . "Disallow: /index.php?r=message.view\n"
                 . "Disallow: /index.php?r=messages\n"
                 . "Allow: /\n\n"
                 . 'Sitemap: ' . $abs . "/index.php?r=sitemap\n";
-            @file_put_contents(NUCTALK_ROOT . '/robots.txt', $robots, LOCK_EX);
+            // 注意：file_put_contents 失败只返回 false、不抛异常，所以必须看返回值。
+            // 根目录只读的虚拟主机上这一步会失败，站点照常可用，但 robots 里就没有 Sitemap 行。
+            if (file_put_contents(NUCTALK_ROOT . '/robots.txt', $robots, LOCK_EX) === false) {
+                $GLOBALS['__robotsWriteFailed'] = true;
+                error_log('[nuctalk] robots.txt 写入失败，请手动补 Sitemap 行：' . $abs . '/index.php?r=sitemap');
+            }
         } catch (Throwable $e) {
-            // robots.txt 写不进去不影响安装结果
+            $GLOBALS['__robotsWriteFailed'] = true;
+            error_log('[nuctalk] robots.txt 失败：' . $e->getMessage());
         }
 
         $step = 'done';
@@ -235,6 +242,12 @@ $v = static fn (string $k, string $d = ''): string => htmlspecialchars((string) 
       <div class="success-icon">✓</div>
       <h2>安装完成</h2>
       <p>社区已经就绪。建议先到后台确认站点名称与版块设置。</p>
+      <?php if (! empty($GLOBALS['__robotsWriteFailed'])): ?>
+        <p class="hint" style="margin:10px 0">
+          robots.txt 没能自动写入（根目录可能只读），站点不受影响。可在 robots.txt 末尾手动补一行：
+          <code>Sitemap: <?= htmlspecialchars((string) ($GLOBALS['__robotsSitemap'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></code>
+        </p>
+      <?php endif ?>
       <a class="btn btn-primary" href="index.php">进入首页</a>
       <a class="btn" href="index.php?r=admin">进入后台</a>
     </div>
