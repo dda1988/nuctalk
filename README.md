@@ -164,6 +164,7 @@ data/          运行时生成：config.php、数据库、上传、备份（**�
 
 - 站内：<https://www.nuctalk.com/> 的「问题反馈」版块（推荐，问题沉淀成帖子对后来人有用）
 - Gitee：<https://gitee.com/nuctalk/nuctalk/issues>
+- GitHub 镜像：<https://github.com/dda1988/nuctalk>（门面仓库，源码与下载仍以 Gitee 为准）
 - 安全问题请私下联系 <683361@163.com>，不要公开 issue
 
 ---
