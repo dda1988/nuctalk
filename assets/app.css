@@ -186,6 +186,8 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
 .btn-ghost{background:#fff;border-color:var(--line);color:var(--text)}
 .btn-ghost:hover{background:var(--brand-l)}
 .btn-sm{height:26px;padding:0 9px;font-size:12px}
+.btn-danger{color:var(--danger);border-color:#F0C8C3}
+.btn-danger:hover{background:#FBECEA;border-color:#E0AFA8;color:var(--danger)}
 .btn-block{display:flex;width:100%}
 .link-btn{border:none;background:none;padding:0;color:var(--link);font-size:12px;cursor:pointer;font-family:inherit}
 .link-btn:hover{text-decoration:underline}
@@ -1104,6 +1106,8 @@ input[type=range]{padding:0;border:none;background:none}
 .admin-list-row:last-child{border-bottom:none}
 .admin-list-row:hover{background:var(--alt)}
 .admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+/* 窄屏后台：两列并排会把「数据概览」挤出屏幕，改单列 */
+@media(max-width:860px){.admin-grid{grid-template-columns:1fr}}
 .moderation-item{border:1px solid var(--line);border-radius:var(--r);background:#fff;margin-bottom:10px;overflow:hidden}
 .moderation-content{padding:10px 14px;font-size:13px;line-height:1.8}
 .moderation-meta{padding:6px 14px;background:var(--subtle);border-top:1px solid var(--soft);
@@ -1244,6 +1248,12 @@ input[type=range]{padding:0;border:none;background:none}
 .mt-actions form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .mt-actions form .btn{flex:none;min-width:104px}
 .mt-actions form .muted{flex:1;min-width:0}
+/* 备份管理：统计条 + 表格内的操作按钮组 */
+.bk-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  margin-top:14px;padding-top:12px;border-top:1px solid var(--soft);font-size:12.5px;color:var(--muted)}
+.bk-acts{display:flex;gap:6px;flex-wrap:wrap}
+.bk-acts form{margin:0}
+.bk-acts .btn{min-width:0}
 
 /* ------------------------------------------------------------------ 认证页（登录/注册/找回密码/两步验证） */
 .auth-wrap{display:flex;align-items:center;justify-content:center;padding:32px 16px 44px;min-height:calc(100vh - 210px)}

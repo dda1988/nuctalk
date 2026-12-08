@@ -213,7 +213,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $step === '2') {
     }
 }
 
-$driver = ($old['driver'] ?? 'mysql') === 'sqlite' ? 'sqlite' : 'mysql';
+// 数据库驱动二选一：优先 MySQL，其次 SQLite；只列出本机真正可用的驱动。
+$hasSqlite = extension_loaded('pdo_sqlite');
+$hasMysql = extension_loaded('pdo_mysql');
+$driver = ($old['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')) === 'sqlite' ? 'sqlite' : 'mysql';
+if ($driver === 'mysql' && ! $hasMysql) $driver = 'sqlite';
+if ($driver === 'sqlite' && ! $hasSqlite) $driver = 'mysql';
 $v = static fn (string $k, string $d = ''): string => htmlspecialchars((string) ($old[$k] ?? $d), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
 <!DOCTYPE html>
@@ -258,8 +263,12 @@ $v = static fn (string $k, string $d = ''): string => htmlspecialchars((string) 
       <h3>数据库</h3>
       <label class="field"><span>数据库类型</span>
         <select name="driver" id="db-driver" onchange="toggleDriver()">
-          <option value="mysql" <?= $driver === 'mysql' ? 'selected' : '' ?>>MySQL / MariaDB</option>
-          <option value="sqlite" <?= $driver === 'sqlite' ? 'selected' : '' ?>>SQLite（零配置，适合试用）</option>
+          <?php if ($hasMysql): ?>
+            <option value="mysql" <?= $driver === 'mysql' ? 'selected' : '' ?>>MySQL / MariaDB</option>
+          <?php endif ?>
+          <?php if ($hasSqlite): ?>
+            <option value="sqlite" <?= $driver === 'sqlite' ? 'selected' : '' ?>>SQLite（零配置，适合试用）</option>
+          <?php endif ?>
         </select>
       </label>
 
@@ -303,14 +312,18 @@ $v = static fn (string $k, string $d = ''): string => htmlspecialchars((string) 
     <h3>环境检查</h3>
     <ul class="check-list">
       <?php
+      // 数据库驱动是「二选一」：只有 MySQL 的主机、或只有 SQLite 的主机都能装。
+      // 早先把两项都写成必过，会把这部分主机挡在安装向导外面。
       $checks = [
           'PHP 8.0 及以上' => PHP_VERSION_ID >= 80000,
           'PDO 扩展' => extension_loaded('PDO'),
-          'SQLite 驱动' => extension_loaded('pdo_sqlite'),
-          'MySQL 驱动' => extension_loaded('pdo_mysql'),
+          '数据库驱动（SQLite 或 MySQL 至少一个）' => $hasSqlite || $hasMysql,
           'mbstring 扩展' => extension_loaded('mbstring'),
           'data/ 目录可写' => is_writable(NUCTALK_DATA),
       ];
+      $driverNote = [];
+      if ($hasSqlite) $driverNote[] = 'SQLite';
+      if ($hasMysql) $driverNote[] = 'MySQL / MariaDB';
       $allOk = true;
       foreach ($checks as $label => $ok):
           if (! $ok) $allOk = false;
@@ -318,6 +331,9 @@ $v = static fn (string $k, string $d = ''): string => htmlspecialchars((string) 
         <li class="<?= $ok ? 'ok' : 'fail' ?>"><span><?= $ok ? '✓' : '✗' ?></span><?= $label ?></li>
       <?php endforeach ?>
     </ul>
+    <?php if ($driverNote): ?>
+      <p class="muted small">已检测到可用的数据库：<b><?= implode('、', $driverNote) ?></b>。下一步可任选其一。</p>
+    <?php endif ?>
     <?php if ($allOk): ?>
       <a class="btn btn-primary btn-block" href="install.php?step=2">下一步：填写安装信息</a>
     <?php else: ?>

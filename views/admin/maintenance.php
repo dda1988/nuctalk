@@ -6,7 +6,7 @@ if (! defined('NUCTALK_ROOT')) {
 }
 
 /** @var string|null $result @var array $env @var array $counts @var array $att @var array $backups
- *  @var array $checks @var array $missing @var array $recentErrors */
+ *  @var int $backupTotal @var array $checks @var array $missing @var array $recentErrors */
 use Core\Util;
 $modeOn = ($env['维护模式'] ?? '关闭') === '开启中';
 ?>
@@ -112,35 +112,95 @@ $modeOn = ($env['维护模式'] ?? '关闭') === '开启中';
 </section>
 
 <section class="panel pad" style="margin-top:12px">
-  <h3>附件与数据库</h3>
-  <div class="mt-actions">
+  <div class="mt-head">
+    <div>
+      <h3>备份管理 <span class="tag tag-plain">数据库 + 附件</span></h3>
+      <p class="muted small">
+        生成一份包含数据库与全部附件的完整备份包，下载后即可带走。不含 <code>data/config.php</code>、日志和旧备份。
+        后台不执行恢复，包内 <code>RESTORE.txt</code> 写了手工恢复步骤；备份等于整站数据，下载后请及时删除服务器副本。
+      </p>
+    </div>
+  </div>
+  <div class="mt-actions" style="margin-top:10px">
+    <form method="post" action="index.php?r=admin.maintenance">
+      <?= Util::csrfField() ?><input type="hidden" name="task" value="backup_create">
+      <button class="btn btn-sm btn-primary" type="submit">生成完整备份</button>
+      <span class="muted small">
+        <?= \Core\DB::driver() === 'mysql' ? 'MySQL 分卷 SQL' : 'SQLite 快照' ?> + 附件，存至 data/backups/
+      </span>
+    </form>
     <form method="post" action="index.php?r=admin.maintenance" onsubmit="return confirm('将删除未被帖子引用的附件记录与文件，确认执行？')">
       <?= Util::csrfField() ?><input type="hidden" name="task" value="orphans">
       <button class="btn btn-sm" type="submit">清理孤立附件</button>
       <span class="muted small">当前 <?= (int) $att['orphans'] ?> 个待清理</span>
     </form>
     <form method="post" action="index.php?r=admin.maintenance">
-      <?= Util::csrfField() ?><input type="hidden" name="task" value="backup">
-      <button class="btn btn-sm" type="submit">生成数据库备份</button>
-      <span class="muted small">SQLite 快照，存至 data/backups/</span>
-    </form>
-    <form method="post" action="index.php?r=admin.maintenance">
       <?= Util::csrfField() ?><input type="hidden" name="task" value="vacuum">
       <button class="btn btn-sm" type="submit">整理数据库</button>
-      <span class="muted small">VACUUM 回收碎片空间</span>
+      <span class="muted small">VACUUM 回收碎片空间（仅 SQLite）</span>
     </form>
   </div>
 
   <?php if ($backups): ?>
-    <table class="data-table" style="margin-top:14px">
-      <tr><th>最近备份</th><th>大小</th><th>时间</th></tr>
-      <?php foreach ($backups as $b): ?>
+    <div class="bk-bar">
+      <span>共 <b><?= count($backups) ?></b> 份备份，占用 <b><?= Util::e(\App\Attachment::formatSize((int) $backupTotal)) ?></b></span>
+      <span class="muted small">建议只留最近 1–2 份；旧包下载到本地后删除</span>
+    </div>
+    <div class="tbl-wrap">
+      <table class="data-table">
         <tr>
-          <td class="mono"><?= Util::e($b['name']) ?></td>
-          <td><?= Util::e(\App\Attachment::formatSize($b['size'])) ?></td>
-          <td class="muted"><?= Util::e(gmdate('Y-m-d H:i', $b['time'])) ?> UTC</td>
+          <th>备份</th><th>时间</th><th>驱动</th><th>数据库</th><th>附件</th><th>总大小</th><th>状态</th><th style="width:196px">操作</th>
         </tr>
-      <?php endforeach ?>
-    </table>
+        <?php foreach ($backups as $b): ?>
+          <tr>
+            <td class="mono">
+              <?= Util::e($b['name']) ?>
+              <?php if (! empty($b['legacy'])): ?><span class="tag tag-plain">旧版快照</span><?php endif ?>
+            </td>
+            <td class="muted"><?= Util::e(gmdate('Y-m-d H:i', (int) strtotime((string) $b['created_at']))) ?> UTC</td>
+            <td><?= $b['driver'] === 'mysql' ? 'MySQL' : 'SQLite' ?></td>
+            <td><?= Util::e(\App\Attachment::formatSize((int) $b['db_size'])) ?></td>
+            <td>
+              <?php if (! empty($b['include_attachments'])): ?>
+                <?= (int) $b['att_count'] ?> 个 · <?= Util::e(\App\Attachment::formatSize((int) $b['att_bytes'])) ?>
+              <?php else: ?>
+                <span class="muted">—</span>
+              <?php endif ?>
+            </td>
+            <td><b><?= Util::e(\App\Attachment::formatSize((int) $b['size'])) ?></b></td>
+            <td>
+              <?php if ($b['status'] === 'ok'): ?>
+                <span class="tag ok">完好</span>
+              <?php elseif ($b['status'] === 'broken'): ?>
+                <span class="tag tag-warn">异常</span>
+              <?php else: ?>
+                <span class="tag tag-plain">未校验</span>
+              <?php endif ?>
+            </td>
+            <td>
+              <div class="bk-acts">
+                <form method="post" action="index.php?r=admin.maintenance">
+                  <?= Util::csrfField() ?><input type="hidden" name="task" value="backup_download">
+                  <input type="hidden" name="id" value="<?= Util::e($b['id']) ?>">
+                  <button class="btn btn-sm btn-primary" type="submit">下载</button>
+                </form>
+                <form method="post" action="index.php?r=admin.maintenance">
+                  <?= Util::csrfField() ?><input type="hidden" name="task" value="backup_verify">
+                  <input type="hidden" name="id" value="<?= Util::e($b['id']) ?>">
+                  <button class="btn btn-sm" type="submit">校验</button>
+                </form>
+                <form method="post" action="index.php?r=admin.maintenance" onsubmit="return confirm('删除这份备份？ZIP 与清单会一起删除，不可恢复。')">
+                  <?= Util::csrfField() ?><input type="hidden" name="task" value="backup_delete">
+                  <input type="hidden" name="id" value="<?= Util::e($b['id']) ?>">
+                  <button class="btn btn-sm btn-danger" type="submit">删除</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        <?php endforeach ?>
+      </table>
+    </div>
+  <?php else: ?>
+    <p class="muted small" style="margin-top:14px">还没有备份。点上面的「生成完整备份」生成第一份。</p>
   <?php endif ?>
 </section>

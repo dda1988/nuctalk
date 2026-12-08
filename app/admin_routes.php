@@ -1145,17 +1145,31 @@ function adminMaintenance(?array $me, $view): void
                 } else {
                     $result = '缓存文件已清空（' . $n . ' 个）';
                 }
-            } elseif ($task === 'backup') {
-                $dir = NUCTALK_DATA . '/backups';
-                if (! is_dir($dir)) @mkdir($dir, 0777, true);
-                if (DB::driver() !== 'sqlite') {
-                    $result = '当前使用 MySQL/MariaDB，请在主机控制面板执行 mysqldump 备份；本工具只对 SQLite 生成快照。';
-                } else {
-                    $name = 'backup-' . gmdate('Ymd-His') . '.sqlite';
-                    $target = $dir . '/' . $name;
-                    DB::pdo()->exec('VACUUM INTO ' . DB::pdo()->quote($target));
-                    $result = '已生成备份 ' . $name . '（' . \App\Attachment::formatSize((int) @filesize($target)) . '），位于 data/backups/';
-                }
+            } elseif ($task === 'backup_create' || $task === 'backup') {
+                // task=backup 是旧书签/旧脚本的入口，保留兼容：以前只对 SQLite 做快照，
+                // 现在统一生成「数据库 + 附件」完整备份包。
+                $b = \App\Backup::create();
+                $result = '已生成完整备份 ' . $b['name']
+                    . '（总 ' . \App\Attachment::formatSize((int) $b['size'])
+                    . '，数据库 ' . \App\Attachment::formatSize((int) $b['db_size'])
+                    . '，附件 ' . (int) $b['att_count'] . ' 个 / ' . \App\Attachment::formatSize((int) $b['att_bytes'])
+                    . '）。请下载到本地后删除服务器副本。';
+                \App\User::audit((int) $me['id'], 'backup.create', 'backup', 0);
+            } elseif ($task === 'backup_verify') {
+                $id = (string) Util::post('id', '');
+                $v = \App\Backup::verify($id);
+                $result = ($v['ok'] ? '校验通过：' : '校验失败：') . $v['message'];
+                \App\User::audit((int) $me['id'], 'backup.verify', 'backup', 0);
+            } elseif ($task === 'backup_delete') {
+                $id = (string) Util::post('id', '');
+                \App\Backup::delete($id);
+                $result = '备份已删除：' . $id;
+                \App\User::audit((int) $me['id'], 'backup.delete', 'backup', 0);
+            } elseif ($task === 'backup_download') {
+                $id = (string) Util::post('id', '');
+                \App\User::audit((int) $me['id'], 'backup.download', 'backup', 0);
+                // 校验通过后直接输出 ZIP 流并 exit，不再渲染页面
+                \App\Backup::download($id);
             } elseif ($task === 'vacuum') {
                 if (DB::driver() !== 'sqlite') {
                     $result = 'MySQL/MariaDB 请使用 OPTIMIZE TABLE，本工具只对 SQLite 执行 VACUUM。';
@@ -1169,7 +1183,10 @@ function adminMaintenance(?array $me, $view): void
                     ? '已开启维护模式：普通用户看到维护页，管理员仍可正常访问'
                     : '已关闭维护模式，站点恢复对外访问';
             }
-            \App\User::audit((int) $me['id'], 'maintenance.' . $task, null, null);
+            // backup.* 分支已各自记过审计，避免同一次操作写两条
+            if (! str_starts_with($task, 'backup')) {
+                \App\User::audit((int) $me['id'], 'maintenance.' . $task, null, null);
+            }
         } catch (\Throwable $e) {
             $result = '操作失败：' . $e->getMessage();
         }
@@ -1204,13 +1221,16 @@ function adminMaintenance(?array $me, $view): void
         '待审' => (int) DB::scalar('SELECT COUNT(*) FROM posts WHERE status="pending"'),
     ];
     $att = \App\Attachment::stats();
-    $backups = [];
-    foreach ((array) glob(NUCTALK_DATA . '/backups/*.sqlite') as $f) {
-        $backups[] = ['name' => basename($f), 'size' => (int) filesize($f), 'time' => (int) filemtime($f)];
+    $backups = \App\Backup::list();
+    $backupTotal = 0;
+    foreach ($backups as $b) {
+        $backupTotal += (int) $b['size'];
     }
-    usort($backups, fn ($a, $b) => $b['time'] <=> $a['time']);
-    $backups = array_slice($backups, 0, 5);
-    $view->adminPage('admin/maintenance', compact('result', 'env', 'counts', 'att', 'backups', 'checks', 'missing', 'recentErrors'), '维护工具');
+    $view->adminPage(
+        'admin/maintenance',
+        compact('result', 'env', 'counts', 'att', 'backups', 'backupTotal', 'checks', 'missing', 'recentErrors'),
+        '维护工具'
+    );
 }
 
 /** 插件管理：启用/停用，展示可用钩子 */
