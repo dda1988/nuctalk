@@ -12,9 +12,13 @@ use Core\DB;
 $siteName = \Core\Schema::setting('site.name', '叙核 Nuctalk');
 $me = $_me ?? null;
 $r = (string) ($_GET['r'] ?? 'admin');
+// 待办中心角标：待审内容 + 待处理举报 + 待审移动申请。
+// 三次 COUNT 换一个一眼看得见的数字，比点进去才发现有事要好。
 $pending = 0;
 try {
-    $pending = (int) DB::scalar('SELECT COUNT(*) FROM threads WHERE status = ? AND deleted_at IS NULL', ['pending']);
+    $pending = (int) DB::scalar('SELECT COUNT(*) FROM posts WHERE status = ?', ['pending']);
+    $pending += (int) DB::scalar("SELECT COUNT(*) FROM reports WHERE status = 'pending'");
+    $pending += (int) DB::scalar("SELECT COUNT(*) FROM move_requests WHERE status = 'pending'");
 } catch (\Throwable $e) {
     $pending = 0;
 }
@@ -29,9 +33,8 @@ $groups = [
         ['admin.words', '敏感词库', null],
     ],
     '内容' => [
-        ['admin.moderation', '审核队列', $pending ?: null],
+        ['admin.events', '待办中心', $pending ?: null],
         ['admin.content', '内容管理', null],
-        ['admin.reports', '举报处理', null],
     ],
     '成员' => [
         ['admin.users', '用户管理', null],
@@ -62,6 +65,7 @@ if ($groups['运营'] === []) {
 $groups['系统'] = array_merge([['admin.update', '版本更新', null]], $groups['系统']);
 $permOf = [
     'admin' => 'admin.access',
+    'admin.events' => 'moderation.queue',
     'admin.moderation' => 'moderation.queue',
     'admin.content' => 'admin.content',
     'admin.reports' => 'moderation.queue',

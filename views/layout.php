@@ -34,6 +34,12 @@ $regOpen = Schema::setting('register.enabled', '1') === '1';
 $unread = $me ? \App\Forum::unreadCount((int) $me['id']) : 0;
 $msgUnread = $me ? \App\Message::unreadCount((int) $me['id']) : 0;
 $allUnread = $unread + $msgUnread;
+// 全站禁言提示条：只显示「全站范围」的禁言（版块禁言在对应版块里说更有意义）
+$muteNote = null;
+if ($me) {
+    $muteRows = \App\Penalty::active((int) $me['id'], 'mute', null);
+    $muteNote = $muteRows[0] ?? null;
+}
 // canonical 必须是浏览器实际请求的地址：REQUEST_URI 已经包含子目录前缀（如 /bbs/），
 // 再经 Util::url() 拼一次 base_url 会得到 /bbs/bbs/index.php...。这里直接用原值。
 $canonical = (string) ($_SERVER['REQUEST_URI'] ?? '');
@@ -108,7 +114,7 @@ $isAdmin = $me && Perm::can($me, 'admin.access');
       <?php endforeach ?>
       <?php if ($isAdmin): ?>
         <a class="<?= $on(['admin', 'admin.dashboard', 'admin.settings', 'admin.nav', 'admin.forums', 'admin.users', 'admin.groups',
-                          'admin.content', 'admin.moderation', 'admin.reports', 'admin.words', 'admin.audit',
+                          'admin.content', 'admin.events', 'admin.words', 'admin.audit',
                           'admin.plugins', 'admin.maintenance']) ?>" href="index.php?r=admin">管理</a>
       <?php endif ?>
     </nav>
@@ -156,6 +162,16 @@ $isAdmin = $me && Perm::can($me, 'admin.access');
 <?= \Core\Hook::apply('layout.after_header', '') ?>
 
 <main class="wrap site-main">
+  <?php if ($muteNote): ?>
+    <div class="mute-bar">
+      <?= Icon::svg('eyeoff', 13) ?>
+      <span>
+        你正在被禁言，<?= Util::e(\App\Penalty::remainText($muteNote)) === '永久' ? '永久生效' : '剩余 ' . Util::e(\App\Penalty::remainText($muteNote)) ?>。
+        原因：<?= Util::e((string) $muteNote['reason']) ?>　
+        <a href="index.php?r=user.penalty">查看记录</a>
+      </span>
+    </div>
+  <?php endif ?>
   <?php if ($showAnn && $annStyle === 'card'): ?>
   <div class="announcement ann-card" id="announcement" data-ann-hash="<?= $annHash ?>">
     <span class="ann-tag">公告</span>

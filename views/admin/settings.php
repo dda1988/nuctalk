@@ -316,7 +316,7 @@ $missing = $missing ?? [];
       <a class="link" href="index.php?r=admin.groups">用户组 → 发帖需审核</a>（按组）、
       <a class="link" href="index.php?r=admin.forums">版块管理 → 本版内容审核</a>（按版块）。
       版主、管理员、创始人始终免审；待审内容在
-      <a class="link" href="index.php?r=admin.moderation">审核队列</a> 里放行或驳回，作者会收到通知。
+      <a class="link" href="index.php?r=admin.events">待办中心</a> 里放行或驳回，作者会收到通知。
     </p>
     <p class="hint-block">
       勾上后，未登录访客只能打开登录、注册、找回密码这几个页面；版块、主题、RSS、站点地图、附件下载都会先要求登录。
@@ -328,6 +328,30 @@ $missing = $missing ?? [];
       没配置则由管理员在「用户管理」里点「通过验证」。通过后进入<b>实习会员</b>组；
       把成员转为「正式会员」、以及各组能看什么/能发什么，都在
       <a class="link" href="index.php?r=admin.groups">用户组</a> 里设置。
+    </p>
+  </section>
+
+  <section class="panel form-panel">
+    <div class="panel-head"><h2>处罚</h2></div>
+    <input type="hidden" name="penalty_form" value="1">
+    <div class="form-row">
+      <label>版主最长禁言天数 <span class="muted small">1–30；管理员不受此限制</span>
+        <input type="number" name="penalty_mute_max_days" min="1" max="30"
+               value="<?= (int) \Core\Schema::setting('penalty.mute.max_days.mod', '7') ?>">
+      </label>
+      <label>原因最少字数 <span class="muted small">2–50</span>
+        <input type="number" name="penalty_reason_min" min="2" max="50"
+               value="<?= (int) \Core\Schema::setting('penalty.reason.min', '4') ?>">
+      </label>
+    </div>
+    <label class="check-line">
+      <input type="checkbox" name="penalty_badge_show" value="1" <?= $on('penalty.badge.show', '1') ? 'checked' : '' ?>>
+      在帖子作者处显示「已封禁」徽标（所有访客可见；「禁言中」始终只有管理层可见）
+    </label>
+    <p class="hint-block">
+      三档处罚：警告不影响权限、禁言能看不能说、封禁连登录都不行。处罚记录在
+      <a class="link" href="index.php?r=admin.users&filter=punished">用户管理 → 处罚中</a> 里可查可解；
+      版主的警告与禁言只能落在自己管理的版块内。
     </p>
   </section>
 

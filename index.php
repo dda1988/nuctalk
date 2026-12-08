@@ -125,12 +125,15 @@ switch ($route) {
         if (! $forum || $forum['type'] !== 'forum') Util::abort(404, '版块不存在');
         if (\App\Forum::blocked($me, $id)) Util::abort(403, '你没有访问该版块的权限');
         Perm::require($me, 'forum.view', $id);
+        // 3.5.1：版块内排序，白名单校验后再用；置顶始终第一由 Forum::threads 内部保证。
+        $sort = (string) Util::get('sort', 'last');
+        if (! in_array($sort, ['last', 'created', 'replies', 'featured'], true)) $sort = 'last';
         [$pg, $off, $lim] = array_values(Util::paginate(\App\Forum::threadCount($id), 20));
-        $threads = \App\Forum::threads($id, $off, $lim);
+        $threads = \App\Forum::threads($id, $off, $lim, $sort);
         $desc = trim((string) ($forum['description'] ?? '')) !== ''
             ? (string) $forum['description']
             : $forum['name'] . ' — ' . count($threads) . ' 个主题';
-        $view->page('forum', compact('forum', 'threads', 'pg') + ['_desc' => $desc], $forum['name']);
+        $view->page('forum', compact('forum', 'threads', 'pg', 'sort') + ['_desc' => $desc], $forum['name']);
         break;
 
     case 'thread.view':
@@ -187,7 +190,10 @@ switch ($route) {
              ORDER BY m.id DESC LIMIT 20',
             ['post', 'thread', $id, 'post', $id]
         );
-        $view->page('thread', compact('thread', 'forum', 'posts', 'pg', 'tags', 'poll', 'subscription', 'blockedIds', 'attachments', 'isFav', 'modLogs', 'pendingThread', 'canReview', 'quotePost', 'quoteId')
+        $authorIds = array_values(array_unique(array_column($posts, 'user_id')));
+        // 本页作者当前的处罚状态：一次批量查，模板里直接读（逐层查就是 N+1）
+        $authorPenalties = \App\Penalty::activeMap($authorIds);
+        $view->page('thread', compact('thread', 'forum', 'posts', 'pg', 'tags', 'poll', 'subscription', 'blockedIds', 'attachments', 'isFav', 'modLogs', 'pendingThread', 'canReview', 'quotePost', 'quoteId', 'authorPenalties')
             // 摘要走 Search::plain 而不是 strip_tags：后者会把 BBCode 原样带进
             // meta description / og:description，付费段的正文就白送出去了。
             + ['_desc' => mb_substr(\App\Search::plain((string) ($posts[0]['content_md'] ?? '')), 0, 150)], $thread['title']);
@@ -215,6 +221,8 @@ switch ($route) {
         $form = [];
         if (Util::isPost()) {
             try {
+                // 禁言拦截：本版禁言或全站禁言都不能发新主题
+                \App\Penalty::assertCanPost($me, $forumId);
                 if (Util::post('action') === 'draft') {
                     \App\Feature::saveDraft((int) $me['id'], $_POST + ['forum_id' => $forumId]);
                     Util::flash('草稿已保存');
@@ -264,6 +272,7 @@ switch ($route) {
         $form = [];
         if (Util::isPost()) {
             try {
+                \App\Penalty::assertCanPost($me, (int) $thread['forum_id']);
                 // 回帖频控：普通会员每分钟 10 条，版主及以上豁免。
                 if (! Perm::can($me, 'moderation.queue')
                     && ! \Core\Throttle::allow('post.reply:' . (int) $me['id'], 10, 60)) {
@@ -300,6 +309,8 @@ switch ($route) {
         $form = [];
         if (Util::isPost()) {
             try {
+                // 禁言期间也不能改自己的帖子（否则可以靠编辑把违规内容反复刷上去）
+                \App\Penalty::assertCanPost($me, (int) \App\Forum::forumOfThread((int) $post['thread_id']));
                 \App\Forum::editPost($_POST + ['post_id' => $id], $me);
                 Util::flash('编辑成功');
                 Util::redirect('index.php?r=thread.view&id=' . $post['thread_id']);
@@ -575,6 +586,18 @@ switch ($route) {
         }
         Util::redirect($back);
 
+    case 'user.penalize':
+        require __DIR__ . '/app/penalty_routes.php';
+        penaltyPanel($me, $view, false);
+        break;
+    case 'user.penalty':
+        require __DIR__ . '/app/penalty_routes.php';
+        penaltySelfPage($me, $view);
+        break;
+    case 'user.move.request':
+        require __DIR__ . '/app/penalty_routes.php';
+        moveRequestRoute($me);
+        break;
     case 'user.settings':
         $me = Auth::requireLogin();
         if (Util::isPost()) {
@@ -664,6 +687,15 @@ switch ($route) {
         routeMessageView($me, $view);
         break;
     case 'message.send':
+        // 全站禁言期间不能发新私信（本版禁言不影响私信）
+        if ($me) {
+            try {
+                \App\Penalty::assertCanPost($me);
+            } catch (\Throwable $e) {
+                Util::flash($e->getMessage(), 'warn');
+                Util::redirect('index.php?r=messages');
+            }
+        }
         require __DIR__ . '/app/ExtraRoutes.php';
         routeMessageSend($me);
         break;
@@ -673,6 +705,14 @@ switch ($route) {
         break;
     case 'thread.vote':
         $me = Auth::requireLogin();
+        // 全站禁言期间不能投票（投票也是公开表达）
+        try {
+            \App\Penalty::assertCanPost($me);
+        } catch (\Throwable $e) {
+            Util::flash($e->getMessage(), 'warn');
+            $back = (int) (DB::scalar('SELECT thread_id FROM polls WHERE id = ?', [(int) Util::post('poll_id', 0)]) ?? 0);
+            Util::redirect($back > 0 ? 'index.php?r=thread.view&id=' . $back : 'index.php');
+        }
         $pollId = (int) Util::post('poll_id', 0);
         $options = $_POST['options'] ?? [];
         $result = \App\Feature::vote($pollId, (array) $options, (int) $me['id']);
@@ -815,6 +855,10 @@ switch ($route) {
     case 'admin.reports':
         require __DIR__ . '/app/admin_routes.php';
         adminReports($me, $view);
+        break;
+    case 'admin.events':
+        require __DIR__ . '/app/admin_routes.php';
+        adminEvents($me, $view);
         break;
     case 'admin.maintenance':
         require __DIR__ . '/app/admin_routes.php';

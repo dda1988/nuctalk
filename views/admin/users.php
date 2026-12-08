@@ -234,11 +234,31 @@ $canManage = static function (array $u) use ($actorRole): bool {
 </section>
 
 <section class="panel">
+  <?php
+  // 3.5.0：筛选。处罚状态以处罚表为准，status 只反映「封禁」投影。
+  $filter = $filter ?? 'all';
+  $penMap = $penMap ?? [];
+  $canBan = \Core\Perm::can($me, 'user.ban');
+  ?>
+  <div class="list-filter">
+    <?php foreach ([['all', '全部'], ['punished', '处罚中'], ['banned', '已封禁']] as [$fk, $fl]): ?>
+      <a class="lf<?= $filter === $fk ? ' on' : '' ?>" href="index.php?r=admin.users<?= $fk === 'all' ? '' : '&filter=' . $fk ?>"><?= $fl ?></a>
+    <?php endforeach ?>
+  </div>
+  <div class="tbl-wrap">
   <table class="data-table">
     <thead><tr><th>ID</th><th>用户名</th><th>邮箱</th><th>角色 / 用户组</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>
       <?php foreach ($users as $u): ?>
-        <?php $locked = ! $canManage($u); ?>
+        <?php
+        $locked = ! $canManage($u);
+        $pen = $penMap[(int) $u['id']] ?? [];
+        $pBan = null; $pMute = null;
+        foreach ($pen as $pr) {
+            if (($pr['type'] ?? '') === 'ban' && $pBan === null) { $pBan = $pr; }
+            if (($pr['type'] ?? '') === 'mute' && $pMute === null) { $pMute = $pr; }
+        }
+        ?>
         <tr>
           <td><?= (int) $u['id'] ?></td>
           <td><a href="index.php?r=user.profile&id=<?= (int) $u['id'] ?>"><?= Util::e($u['username']) ?></a>
@@ -246,9 +266,23 @@ $canManage = static function (array $u) use ($actorRole): bool {
           </td>
           <td class="muted"><?= Util::e($u['email']) ?></td>
           <td><?= \App\Group::badge($u) ?></td>
-          <td><?= $u['status'] === 'banned'
-              ? '<em class="tag tag-lock">已封禁</em>'
-              : ($u['status'] === 'pending' ? '<em class="tag tag-warn">待验证</em>' : Util::e($statusNames[$u['status']] ?? $u['status'])) ?></td>
+          <td>
+            <?php if ($pBan): ?>
+              <em class="tag tag-lock">已封禁</em>
+              <span class="small muted"><?= Util::e(\App\Penalty::expiryText($pBan)) ?></span>
+            <?php elseif ($pMute): ?>
+              <em class="tag tag-warn">禁言中</em>
+              <span class="small muted">至 <?= Util::e(\App\Penalty::fmt($pMute['expires_at'] ?? null)) ?></span>
+            <?php elseif ($u['status'] === 'pending'): ?>
+              <em class="tag tag-warn">待验证</em>
+            <?php elseif ($u['status'] === 'deleted'): ?>
+              <em class="tag">已注销</em>
+            <?php elseif ($u['status'] === 'banned'): ?>
+              <em class="tag tag-lock">已封禁</em>
+            <?php else: ?>
+              <?= Util::e($statusNames[$u['status']] ?? $u['status']) ?>
+            <?php endif ?>
+          </td>
           <td class="cell-ops">
             <a class="link-btn" href="index.php?r=admin.users&act=edit&id=<?= (int) $u['id'] ?>">编辑</a>
             <?php if ((string) $u['status'] === 'pending'): ?>
@@ -271,17 +305,27 @@ $canManage = static function (array $u) use ($actorRole): bool {
                   <?php endif ?>
                 </select>
               </form>
-              <form method="post" action="index.php?r=admin.users&act=ban" class="inline-form">
-                <?= Util::csrfField() ?>
-                <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
-                <input type="hidden" name="status" value="<?= $u['status'] === 'banned' ? 'active' : 'banned' ?>">
-                <button class="link-btn <?= $u['status'] === 'banned' ? '' : 'danger' ?>"><?= $u['status'] === 'banned' ? '解封' : '封禁' ?></button>
-              </form>
+              <?php
+              // 处罚下拉：三项按权限逐条显示，最后一项是历史记录（也是解除入口）。
+              $penBase = 'index.php?r=admin.users&act=penalize&id=' . (int) $u['id'];
+              $canWarn = \Core\Perm::can($me, 'user.warn');
+              $canMute = \Core\Perm::can($me, 'user.mute');
+              ?>
+              <details class="pen-menu">
+                <summary class="link-btn pen-trigger">处罚 ▾</summary>
+                <div class="pen-pop">
+                  <?php if ($canWarn): ?><a href="<?= $penBase ?>&type=warning">警告…</a><?php endif ?>
+                  <?php if ($canMute): ?><a href="<?= $penBase ?>&type=mute">禁言…</a><?php endif ?>
+                  <?php if ($canBan): ?><a href="<?= $penBase ?>&type=ban" class="danger">封禁…</a><?php endif ?>
+                  <a href="<?= $penBase ?>">处罚记录</a>
+                </div>
+              </details>
             <?php endif ?>
           </td>
         </tr>
       <?php endforeach ?>
     </tbody>
   </table>
+  </div>
   <?= $pg ?>
 </section>

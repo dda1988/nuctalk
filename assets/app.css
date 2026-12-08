@@ -236,14 +236,14 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
 .sect .n{font-size:13px;font-weight:600;color:#3A4A5E;letter-spacing:.2px}
 .sect .r{font-size:11.5px;color:var(--faint)}
 
-.frow{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--soft);background:#fff}
+.frow{display:flex;align-items:center;gap:10px;padding:13px 14px;border-bottom:1px solid var(--soft);background:#fff}
 .frow:last-child{border-bottom:none}
 .frow:not(.fhead):hover{background:var(--hover)}
 /* 列标题：浅底 + 灰字。定稿里没有实心蓝表头，蓝色一律留给链接和按钮 */
 .fhead{background:var(--alt);border-bottom:1px solid var(--soft);
-  padding:7px 14px;font-size:11.5px;color:var(--muted)}
+  padding:9px 14px;font-size:11.5px;color:var(--muted)}
 .fhead .fmain,.fhead .flast{color:var(--muted);font-weight:500}
-.fhead .fstat span{color:var(--muted);font-weight:500;font-size:11.5px}
+.fhead .fstat span{color:var(--muted);font-weight:500;font-size:11.5px;text-align:center}
 .fgap{width:26px;flex:none}
 .ficon{width:26px;height:26px;flex:none;display:block;line-height:0}
 .ficon img{width:26px;height:26px;border-radius:5px;display:block}
@@ -255,12 +255,12 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
 .fsub-lab{background:var(--brand-l);color:var(--brand);border:1px solid #D3E1F4;border-radius:2px;padding:0 5px;font-size:10.5px}
 .fsub a{color:var(--link)}
 .fmeta{font-size:11px;color:var(--faint);margin-top:1px;display:none}
-.fstat{width:174px;flex:none;display:flex;text-align:right}
-.fstat span{width:58px;flex:none;text-align:right;font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
-.flast{width:172px;flex:none;min-width:0;font-size:11.5px;line-height:1.5;overflow:hidden}
+.fstat{width:204px;flex:none;display:flex;text-align:center}
+.fstat span{width:68px;flex:none;text-align:center;font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
+.flast{width:186px;flex:none;min-width:0;font-size:11.5px;line-height:1.5;overflow:hidden}
 .flast b{display:block;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flast b a{color:var(--link)}
-.flast .tm{display:block;color:var(--faint);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flast .tm{display:block;margin-top:3px;color:var(--faint);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* 分区「横向排列」：版块并排成 2/3/4 格，列数由后台「分区 → 首页外观」决定。
    卡片比列表行多一行简介、少一列「最后发表」——并排时那一列会挤成竖条，
@@ -275,14 +275,16 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
 .fg-3{--fg-b:calc(33.3333% - 6.6667px)}
 .fg-4{--fg-b:calc(25% - 7.5px)}
 .fgrid .fg-item{flex:1 1 var(--fg-b,100%);min-width:0}
-.fg-item{display:flex;gap:10px;padding:11px 12px;border:1px solid var(--soft);border-radius:var(--r);
+.fg-item{position:relative;display:flex;gap:10px;padding:11px 12px;border:1px solid var(--soft);border-radius:var(--r);
   background:#fff;text-decoration:none;transition:border-color .15s,box-shadow .15s}
 .fg-item:hover{border-color:#C9DBF2;box-shadow:0 1px 4px rgba(31,78,121,.08);text-decoration:none}
 .fg-ico{flex:none;width:26px;height:26px;line-height:0}
 .fg-ico img{width:26px;height:26px;border-radius:5px;display:block}
 .fg-body{min-width:0;display:flex;flex-direction:column;gap:1px}
-.fg-name{font-size:13.5px;font-weight:600;color:#1F4E79;line-height:1.45;
+.fg-name{font-size:13.5px;font-weight:600;color:#1F4E79;line-height:1.45;text-decoration:none;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 卡片整块可点：版块名撑一个覆盖层，版主链接 z-index 更高以免被盖住 */
+.fg-name.fg-stretch::after{content:"";position:absolute;inset:0;z-index:1}
 .fg-item:hover .fg-name{color:var(--brand)}
 .fg-desc{font-size:11.5px;color:var(--muted);line-height:1.5;overflow:hidden;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
@@ -1013,6 +1015,15 @@ input[type=range]{padding:0;border:none;background:none}
 .tag-featured{background:#FFF6E3;color:#7A5A18;border-color:#EBDCB4}
 .tag-lock{background:#F2F3F5;color:#5B6778;border-color:#DFE3EA}
 
+/* 版块主题排序切换条：浅底小标签，与 tagbar / tlist-head 同一套层次 */
+.tsort{display:flex;align-items:center;gap:6px;padding:7px 16px;flex-wrap:wrap;
+  border-bottom:1px solid var(--soft);font-size:11.5px}
+.tsort-lab{color:var(--faint);flex:none;margin-right:2px}
+.tsort a{color:var(--muted);border:1px solid var(--soft);border-radius:2px;padding:2px 9px;
+  text-decoration:none;line-height:1.6}
+.tsort a:hover{color:var(--brand);border-color:var(--brand);background:#fff;text-decoration:none}
+.tsort a.on{color:#fff;background:var(--brand);border-color:var(--brand);font-weight:600}
+
 /* 版块主题表：与首页同一套「浅底灰字」表头，不用实心蓝 */
 .tlist-head{display:flex;align-items:center;gap:12px;padding:8px 16px;
   background:var(--subtle);border-bottom:1px solid var(--soft);color:var(--muted);font-size:11.5px;font-weight:600}
@@ -1272,6 +1283,8 @@ input[type=range]{padding:0;border:none;background:none}
   .havatar{display:none}
   .hlogout{display:none}
   .tagbar{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .tsort{padding:7px 10px;gap:5px}
+  .tsort a{padding:2px 7px}
   .sect{flex-wrap:wrap;gap:2px 10px;height:auto;padding:6px 12px}
   .sect .r{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
   .stats{font-size:11.5px}
@@ -1933,4 +1946,128 @@ td.amt.coin-out{color:var(--danger)}
   .upd-side{flex:none;border-left:none;border-top:1px solid var(--soft)}
   .upd-ver{font-size:23px}
   .upd-btn{width:100%;justify-content:center}
+}
+
+/* ---------------------------------------------------------------- 3.5.0 处罚 / 待办 / 三级置顶 */
+/* 置顶徽标：全站 > 分区 > 本版，颜色递进，一眼分清范围 */
+.tag-pin-site{background:#E8F1FB;color:#1B5E9E;border-color:#C6DDF5;font-weight:600}
+.tag-pin-cat{background:#F0EDF9;color:#5A4694;border-color:#DCD5F0}
+
+/* 首页版块行的版主小字（版主名字加粗并链到用户主页） */
+.fg-mods{display:block;margin-top:2px;font-size:11px;color:var(--faint);position:relative;z-index:2}
+.fg-mods b,.fmods b{font-weight:600;color:var(--muted)}
+.fmods{color:var(--faint)}
+.mod-link{font-weight:600;color:var(--link);text-decoration:none}
+.mod-link:hover{color:var(--brand);text-decoration:underline}
+
+/* 作者处罚徽标（帖子楼层 / 用户主页） */
+.auth-pen{margin-top:4px}
+.ubadge{display:inline-block;font-size:10.5px;line-height:1.7;padding:0 6px;border-radius:2px;
+  border:1px solid;font-style:normal;white-space:nowrap}
+.ubadge-ban{background:#EEF0F3;color:#5B6778;border-color:#DDE2E9}
+.ubadge-mute{background:#FFF6E3;color:#8A5A00;border-color:#EBDCB4}
+.prof-pen-note{margin:10px 0 0;padding:7px 11px;border:1px solid #DDE2E9;background:#F5F6F8;
+  border-radius:var(--r);font-size:12.5px;color:#5B6778}
+
+/* 禁言提示条（全站顶部） */
+.mute-bar{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;padding:8px 12px;
+  border:1px solid #EBDCB4;background:#FFFBF0;border-radius:var(--r);font-size:12.5px;color:#8A5A00;line-height:1.7}
+.mute-bar svg{flex:none;margin-top:2px}
+.mute-bar a{color:#8A5A00;text-decoration:underline}
+
+/* 楼层管理菜单里的处罚条目 */
+.mod-panel .grp.sep{margin-top:6px;border-top:1px solid var(--soft);padding-top:8px}
+.pen-link{display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;
+  font-size:12px;color:var(--text);text-decoration:none;border-radius:5px}
+.pen-link:hover{background:var(--hover);text-decoration:none}
+.pen-link .mi{color:var(--faint)}
+.pen-warn,.pen-mute{color:#8A5A00}
+.pen-ban{color:var(--danger)}
+.pen-link.pen-ban:hover{background:#FBECEA}
+
+/* 处罚下拉（后台用户列表 / 用户主页） */
+.pen-menu{position:relative;display:inline-block}
+.pen-trigger{cursor:pointer;list-style:none}
+.pen-menu>summary{list-style:none}
+.pen-menu>summary::-webkit-details-marker{display:none}
+.pen-pop{position:absolute;right:0;top:calc(100% + 4px);z-index:40;min-width:112px;
+  background:#fff;border:1px solid var(--line);border-radius:6px;
+  box-shadow:0 8px 22px rgba(31,42,55,.14);padding:4px;text-align:left}
+.pen-pop a{display:block;padding:7px 9px;font-size:12px;color:var(--text);text-decoration:none;border-radius:4px}
+.pen-pop a:hover{background:var(--hover);text-decoration:none}
+.pen-pop a.danger{color:var(--danger)}
+
+/* 后台用户列表筛选 */
+.list-filter{display:flex;gap:6px;padding:10px 14px 2px}
+.list-filter .lf{padding:3px 10px;border:1px solid var(--soft);border-radius:20px;font-size:12px;
+  color:var(--muted);text-decoration:none;background:#fff}
+.list-filter .lf.on{border-color:var(--brand);color:var(--brand);background:var(--brand-l)}
+.list-filter .lf:hover{text-decoration:none}
+
+/* 处罚面板 */
+.pen-grid{display:grid;grid-template-columns:260px 1fr;gap:14px;align-items:start;margin-bottom:14px}
+.pen-target{padding:0 0 12px}
+.pt-user{display:flex;align-items:center;gap:10px;padding:4px 14px 10px}
+.pt-name{font-size:14px;font-weight:600;color:var(--text)}
+.pt-role{margin-top:2px}
+.pen-target .kv{display:flex;justify-content:space-between;gap:10px;padding:5px 14px;font-size:12px}
+.pen-target .kv .k{color:var(--faint)}
+.pen-target .kv .v{color:var(--text);text-align:right}
+.pen-target ul.kv{list-style:none;margin:0}
+.pt-active{padding:8px 14px 0;border-top:1px solid var(--soft);margin-top:6px}
+.pt-active .grp{font-size:11px;color:var(--faint);margin-bottom:5px}
+.pt-a-row{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.pen-reason{display:block;position:relative;margin-top:10px}
+.pen-reason textarea{width:100%;margin-top:4px}
+.pen-count{position:absolute;right:8px;bottom:6px;font-size:11px;color:var(--faint);pointer-events:none}
+.pen-confirm{margin-top:10px;padding:8px 10px;border:1px solid #F2C9C4;background:#FFF9F8;
+  border-radius:5px;font-size:12px;color:#8E2A22;line-height:1.7}
+.rev-box{display:inline-block}
+.rev-form{display:flex;gap:4px;margin-top:4px}
+.rev-form input[type=text]{width:118px;height:26px;padding:0 6px;font-size:12px}
+
+/* 待办中心 */
+.ev-tabs{display:flex;gap:6px;margin:0 0 12px}
+.ev-tab{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border:1px solid var(--line);
+  border-radius:20px;background:#fff;font-size:12.5px;color:var(--muted);text-decoration:none}
+.ev-tab b{font-weight:600;color:var(--brand);font-variant-numeric:tabular-nums}
+.ev-tab:hover{text-decoration:none;border-color:var(--brand);color:var(--brand)}
+.ev-item{padding:11px 14px;border-bottom:1px solid var(--soft)}
+.ev-item:last-child{border-bottom:none}
+.ev-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ev-meta b{font-size:13px;font-weight:600}
+.ev-body{margin-top:5px;font-size:12.5px;color:var(--muted);line-height:1.7}
+.ev-note{margin-top:4px;font-size:12px;color:var(--faint)}
+.ev-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ev-acts input[type=text]{height:28px;padding:0 8px;font-size:12px;border:1px solid var(--line);border-radius:4px;min-width:150px}
+.ev-report-form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ev-report-form select,.ev-report-form input[type=text]{height:28px;font-size:12px;border:1px solid var(--line);border-radius:4px}
+.ev-report-form input[type=text]{padding:0 8px;min-width:170px}
+
+/* 版务菜单里的紧凑下拉 */
+.select-mini{height:29px;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 6px;background:#fff}
+.input-mini{height:29px;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 8px;min-width:0}
+
+/* 处罚记录表：8 列在手机上必然放不下，套一层横向滚动，页面本身不再被撑宽。
+   容器要显式 max-width:100%，否则表格会把父级一起撑出去（375px 实测溢出 46px）。 */
+.tbl-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tbl-wrap .data-table{margin-bottom:0}
+
+@media (max-width:760px){
+  .pen-grid{grid-template-columns:1fr}
+  .pen-target{order:-1}
+  .ev-report-form,.ev-acts{flex-direction:column;align-items:stretch}
+  .ev-report-form input[type=text],.ev-acts input[type=text]{min-width:0;width:100%}
+  /* 移动申请的操作按钮在 form 里，光学 .ev-acts 不够：form 自己仍是一行，
+     375px 下备注框被压到 110px、两个按钮贴着右边。form 内部也改成竖排。 */
+  .ev-acts .inline-form{display:flex;flex-direction:column;gap:6px;align-items:stretch;width:100%}
+  .ev-acts .inline-form input[type=text]{width:100%;min-width:0}
+  /* 栏头「移动申请 + 说明」原来不换行，标题被压成两行 */
+  .panel-head{flex-wrap:wrap}
+  .panel-head h2{white-space:nowrap}
+  .pen-pop{right:0;left:auto}   /* 贴右边缘：改成 left:0 会把下拉推到列左侧，页面被撑宽 200px+ */
+  /* 楼层管理菜单：桌面是 left:0 相对帖子右上角展开，手机上那个位置离右边缘太近，
+     152px 的菜单会跑出屏幕（375px 实测右边界 449）。改成贴右边缘向左展开。 */
+  .post-menu .mod-panel{left:auto;right:0}
+  .tbl-wrap .data-table{min-width:560px}   /* 滚动而不是硬挤，列宽才不至于糊成一团 */
 }

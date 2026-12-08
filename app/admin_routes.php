@@ -303,6 +303,13 @@ function adminUsers(?array $me, $view): void
     // 新建账号失败时把填过的值带回去，别让人重填一遍
     $createError = null;
     $editId = (int) (Util::post('id', 0) ?: Util::get('id', 0));
+    // 3.5.0：独立的处罚面板页（不做弹窗，避免 JS 弹层与移动端问题）。
+    // GET 与 POST 都交给 penaltyPanel()，它内部处理权限、范围、时长与历史记录。
+    if ($action === 'penalize') {
+        require __DIR__ . '/penalty_routes.php';
+        penaltyPanel($me, $view, true);
+        return;
+    }
     if (Util::isPost()) {
         $id = $editId;
         try {
@@ -319,6 +326,12 @@ function adminUsers(?array $me, $view): void
             } elseif ($action === 'ban') {
                 \App\User::setStatus($id, Util::post('status', 'banned') === 'banned' ? 'banned' : 'active');
                 Util::flash('账号状态已更新');
+            } elseif ($action === 'revoke') {
+                // 解除处罚：必须填理由，写进记录里，日后能说清为什么放人
+                $reason = trim((string) Util::post('reason', ''));
+                \App\Penalty::revoke((int) Util::post('pid', 0), $reason, $me);
+                Util::flash('处罚已解除');
+                Util::redirect('index.php?r=admin.users&act=penalize&id=' . $id);
             } elseif ($action === 'approve') {
                 // 通过验证：等待验证 → 正常 + 实习会员
                 \App\User::approve($id);
@@ -368,14 +381,28 @@ function adminUsers(?array $me, $view): void
         }
     }
 
-    [$pg, $off, $lim] = array_values(Util::paginate((int) DB::scalar('SELECT COUNT(*) FROM users'), 20));
-    $users = DB::all('SELECT * FROM users ORDER BY id DESC LIMIT ? OFFSET ?', [$lim, $off]);
+    // 3.5.0：列表筛选与处罚状态。status 列不再只有「正常/封禁」，
+    // 处罚表才是事实来源，所以这一页需要把生效中的记录一起取出来。
+    $filter = (string) Util::get('filter', 'all');
+    $where = '1=1';
+    $params = [];
+    if ($filter === 'banned') {
+        $where = "u.status = 'banned'";
+    } elseif ($filter === 'punished') {
+        $where = 'EXISTS (SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.is_active = 1
+                           AND b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?))';
+        $params[] = gmdate('Y-m-d H:i:s');
+    }
+    [$pg, $off, $lim] = array_values(Util::paginate((int) DB::scalar("SELECT COUNT(*) FROM users u WHERE $where", $params), 20));
+    $users = DB::all("SELECT u.* FROM users u WHERE $where ORDER BY u.id DESC LIMIT ? OFFSET ?",
+        array_merge($params, [$lim, $off]));
+    $penMap = \App\Penalty::activeMap(array_column($users, 'id'));
     $groups = DB::all('SELECT * FROM user_groups ORDER BY position, id');
     $isFounder = (string) ($me['role'] ?? '') === 'founder';
     // 新建失败时回填用；只认 create 这一种提交，别的表单值不往这里塞
     $createOld = ($createError !== null && $action === 'create') ? $_POST : [];
     $view->adminPage('admin/users', compact(
-        'users', 'pg', 'edit', 'error', 'groups', 'isFounder', 'createError', 'createOld'
+        'users', 'pg', 'edit', 'error', 'groups', 'isFounder', 'createError', 'createOld', 'filter', 'penMap'
     ), '用户管理');
 }
 
@@ -611,6 +638,19 @@ function adminSettings(?array $me, $view): void
             \Core\Schema::saveSetting('watermark.size', (string) max(10, min(96, (int) \Core\Schema::setting('watermark.size', '16'))));
             \Core\Schema::saveSetting('mail.port', (string) max(1, min(65535, (int) \Core\Schema::setting('mail.port', '465'))));
 
+            // 3.5.0 处罚设置：版主可设的最长禁言天数、作者处是否显示「已封禁」、原因最少字数
+            if (isset($_POST['penalty_mute_max_days'])) {
+                \Core\Schema::saveSetting('penalty.mute.max_days.mod',
+                    (string) max(1, min(30, (int) Util::post('penalty_mute_max_days', 7))));
+            }
+            if (isset($_POST['penalty_reason_min'])) {
+                \Core\Schema::saveSetting('penalty.reason.min',
+                    (string) max(2, min(50, (int) Util::post('penalty_reason_min', 4))));
+            }
+            if (isset($_POST['penalty_form'])) {
+                \Core\Schema::saveSetting('penalty.badge.show', ! empty($_POST['penalty_badge_show']) ? '1' : '0');
+            }
+
             \App\User::audit((int) $me['id'], 'settings.update', null, null);
             Util::flash('设置已保存');
             Util::redirect('index.php?r=admin.settings');
@@ -758,12 +798,38 @@ function adminModeration(?array $me, $view): void
                 DB::run('UPDATE threads SET is_locked = ?, updated_at = ? WHERE id = ?', [$to, gmdate('Y-m-d H:i:s'), $tid]);
                 $logAction = $to ? 'lock' : 'unlock';
                 $done = $to ? '已锁定，普通用户不能继续回复' : '已解除锁定';
-            } elseif ($action === 'pin' || $action === 'unpin') {
+            } elseif ($action === 'pin') {
+                // 3.5.0：置顶菜单改成下拉，带 scope（none/forum/category/site）。
+                // 老主题/插件若仍提交不带 scope 的 pin，按原来的布尔切换处理，向后兼容。
+                $scope = trim((string) Util::post('scope', ''));
+                if ($scope !== '') {
+                    // 分区/全站是跨版块操作，只有管理员能设；版主即使伪造表单也按
+                    // 无权限处理（404，不泄露资源存在性），不能靠 setPin 里抛异常——
+                    // 这里没有 try/catch，异常会变成 500。
+                    if (in_array($scope, ['site', 'category'], true) && ! Perm::can($me, 'admin.content')) {
+                        Util::abort(404, '页面不存在');
+                    }
+                    Perm::require($me, 'thread.pin', $fid);
+                    try {
+                        $done = \App\Forum::setPin($tid, $scope, $me);
+                    } catch (\InvalidArgumentException $e) {
+                        Util::flash($e->getMessage(), 'warn');
+                        Util::redirect('index.php?r=thread.view&id=' . $tid);
+                    }
+                    $logAction = 'pin';
+                } else {
+                    Perm::require($me, 'thread.pin', $fid);
+                    $to = $thread['is_pinned'] ? 0 : 1;
+                    DB::run('UPDATE threads SET is_pinned = ?, pin_scope = ?, updated_at = ? WHERE id = ?',
+                        [$to, $to ? 'forum' : 'none', gmdate('Y-m-d H:i:s'), $tid]);
+                    $logAction = $to ? 'pin' : 'unpin';
+                    $done = $to ? '已置顶（本版）' : '已取消置顶';
+                }
+            } elseif ($action === 'unpin') {
                 Perm::require($me, 'thread.pin', $fid);
-                $to = $thread['is_pinned'] ? 0 : 1;
-                DB::run('UPDATE threads SET is_pinned = ?, updated_at = ? WHERE id = ?', [$to, gmdate('Y-m-d H:i:s'), $tid]);
-                $logAction = $to ? 'pin' : 'unpin';
-                $done = $to ? '已置顶' : '已取消置顶';
+                \App\Forum::setPin($tid, 'none', $me);
+                $logAction = 'unpin';
+                $done = '已取消置顶';
             } elseif ($action === 'feature' || $action === 'unfeature') {
                 Perm::require($me, 'thread.feature', $fid);
                 $to = $thread['is_featured'] ? 0 : 1;
@@ -803,13 +869,28 @@ function adminModeration(?array $me, $view): void
                 $backToThread = false;
                 $redirect = 'index.php?r=forum.view&id=' . $fid;
             } elseif ($action === 'move') {
+                // 3.5.0：移动改为「校验源版 + 目标版」，并且只有管理员能直移。
+                // 版主的移动走 user.move.request（写申请单），由待办中心审核。
                 Perm::require($me, 'thread.move', $fid);
+                if (! Perm::can($me, 'admin.content')) {
+                    Util::flash('版主移动主题需要提交申请，由管理员审核', 'warn');
+                    Util::redirect('index.php?r=thread.view&id=' . $tid);
+                }
                 $to = (int) Util::post('forum_id', 0);
-                $target = $to > 0 ? DB::one('SELECT id FROM forums WHERE id = ? AND type = ?', [$to, 'forum']) : null;
-                if ($target) {
+                $target = $to > 0 ? DB::one('SELECT id, name FROM forums WHERE id = ? AND type = ?', [$to, 'forum']) : null;
+                if (! $target) {
+                    Util::flash('目标版块不存在', 'warn');
+                } elseif ($to === $fid) {
+                    Util::flash('主题已经在该版块', 'warn');
+                } else {
                     DB::run('UPDATE threads SET forum_id = ?, updated_at = ? WHERE id = ?', [$to, gmdate('Y-m-d H:i:s'), $tid]);
+                    \App\Forum::refreshForumLast($fid);
+                    \App\Forum::refreshForumLast($to);
                     $logAction = 'move';
-                    $done = '主题已移动';
+                    $done = '主题已移动到「' . (string) $target['name'] . '」';
+                    // 移动后原版块页已看不到它，直接把人送到新位置
+                    $redirect = 'index.php?r=thread.view&id=' . $tid;
+                    $backToThread = false;
                 }
             }
 
@@ -829,18 +910,19 @@ function adminModeration(?array $me, $view): void
         \App\User::audit((int) $me['id'], 'moderation.' . $action,
             $logged ? 'post' : ($backToThread || $tid ? 'thread' : 'post'), $logged ? $pid : ($tid ?: $id));
         Util::flash($done !== '' ? $done : '操作已提交', $done !== '' ? 'ok' : 'warn');
-        Util::redirect($redirect !== '' ? $redirect : ($backToThread ? 'index.php?r=thread.view&id=' . $tid : 'index.php?r=admin.moderation'));
+        Util::redirect($redirect !== '' ? $redirect : ($backToThread ? 'index.php?r=thread.view&id=' . $tid : 'index.php?r=admin.events'));
     }
-    $pending = DB::all("SELECT p.*, u.username, u.role AS author_role, t.title, t.forum_id,
-                               t.status AS thread_status, f.name AS forum_name
-                        FROM posts p JOIN users u ON u.id=p.user_id
-                        JOIN threads t ON t.id=p.thread_id
-                        LEFT JOIN forums f ON f.id=t.forum_id
-                        WHERE p.status='pending' ORDER BY p.id DESC");
-    // 版主只看自己管辖版块的待审内容；管理员/创始人看全部
-    $pending = array_values(array_filter($pending,
-        fn ($p) => Perm::can($me, 'moderation.queue', (int) $p['forum_id'])));
-    $view->adminPage('admin/moderation', compact('pending'), '审核队列');
+    // 纯 GET 访问：这个页面已经并入待办中心，只保留 POST 处理器。
+    // 帖内 8 个表单都 POST 到这里，所以路由不能删；但界面上不再需要这个列表页。
+    Util::redirect('index.php?r=admin.events');
+}
+
+/** 待办中心：待审内容 + 举报 + 移动申请，三类事件一个入口 */
+function adminEvents(?array $me, $view): void
+{
+    adminGuard($me, 'moderation.queue');
+    include __DIR__ . '/admin_events.php';
+    eventsRender($me, $view);
 }
 
 /** 内容管理：按用户/版块/状态筛选，批量删除/移动/审核 */
@@ -957,32 +1039,62 @@ function adminReports(?array $me, $view): void
                 $fid = (int) ($scope['forum_id'] ?? 0);
                 if (! $scope || $fid <= 0 || ! Perm::can($me, 'moderation.queue', $fid)) {
                     Util::flash('无权处理该举报', 'warn');
-                    Util::redirect('index.php?r=admin.reports');
+                    Util::redirect('index.php?r=admin.events');
                 }
             }
             DB::run('UPDATE reports SET status = ?, handler_id = ?, handled_at = ? WHERE id = ?',
                 [$decision === 'resolved' ? 'resolved' : 'dismissed', $me['id'], gmdate('Y-m-d H:i:s'), $id]);
             \App\User::audit((int) $me['id'], 'report.' . $decision, 'report', $id);
-            Util::flash($decision === 'resolved' ? '已标记处理' : '已驳回举报');
+
+            // 3.5.0：举报栏「同时处罚作者」（可选）。表单带上 penalize=1 时，
+            // 在同一次提交里把处罚也下下去，管理员不用再跳一趟。
+            $penType = (string) Util::post('penalty_type', '');
+            $msg = $decision === 'resolved' ? '已标记处理' : '已驳回举报';
+            if ($decision === 'resolved' && in_array($penType, ['warning', 'mute', 'ban'], true)) {
+                // 作者取「被举报的那一条」：帖子用 p.user_id，主题用 tt.user_id。
+                // 早先写成 COALESCE(tp.user_id, tt.user_id)，取的是主题作者——
+                // 举报的是 5 楼的回复，被处罚的却是楼主，属于处罚错人。
+                $hit = DB::one("SELECT COALESCE(p.user_id, tt.user_id) AS author_id,
+                                       COALESCE(tp.forum_id, tt.forum_id) AS forum_id
+                                FROM reports r
+                                LEFT JOIN posts p ON r.target_type='post' AND p.id=r.target_id
+                                LEFT JOIN threads tp ON tp.id=p.thread_id
+                                LEFT JOIN threads tt ON r.target_type='thread' AND tt.id=r.target_id
+                                WHERE r.id = ?", [$id]);
+                $targetId = (int) ($hit['author_id'] ?? 0);
+                $tFid = (int) ($hit['forum_id'] ?? 0);
+                if ($targetId > 0) {
+                    try {
+                        // 范围不能一律写全站：版主的处罚权限只在自己管的版块内，
+                        // 全站范围会被 Penalty::issue() 直接拒掉，一键处罚对版主等于永远失败。
+                        // 管理员走全站；版主落到这条举报所在版块。
+                        $siteWide = Perm::can($me, 'admin.content');
+                        $scopeType = $siteWide ? 'site' : 'forum';
+                        $scopeId = $siteWide ? null : $tFid;
+                        $daysRaw = (string) Util::post('penalty_days', '');
+                        $days = $daysRaw === '' ? null : (int) $daysRaw;
+                        if (! $siteWide) {
+                            // 版主没有「永久」：没填或超过可设上限，就落到上限（默认 7 天）
+                            $maxDays = \App\Penalty::maxDays($me);
+                            if ($days === null || ($maxDays !== null && $days > $maxDays)) {
+                                $days = $maxDays;
+                            }
+                        }
+                        \App\Penalty::issue($me, $targetId, $penType, $scopeType, $scopeId, $days,
+                            trim((string) Util::post('penalty_reason', '')) ?: '举报核实后处理',
+                            ['source' => 'report', 'source_id' => $id]);
+                        $msg = '举报已处理，并已对作者执行' . (\App\Penalty::TYPES[$penType] ?? '处罚');
+                    } catch (\Throwable $e2) {
+                        $msg = '举报已处理，但处罚未执行：' . $e2->getMessage();
+                    }
+                }
+            }
+            Util::flash($msg);
         }
-        Util::redirect('index.php?r=admin.reports');
+        Util::redirect('index.php?r=admin.events');
     }
-    $reports = DB::all("SELECT r.*, u.username AS reporter,
-                               COALESCE(tp.forum_id, tt.forum_id) AS forum_id
-                        FROM reports r
-                        JOIN users u ON u.id = r.reporter_id
-                        LEFT JOIN posts p ON r.target_type = 'post' AND p.id = r.target_id
-                        LEFT JOIN threads tp ON tp.id = p.thread_id
-                        LEFT JOIN threads tt ON r.target_type = 'thread' AND tt.id = r.target_id
-                        ORDER BY r.status='pending' DESC, r.id DESC LIMIT 100");
-    // 版主只看自己管辖版块的举报；用户举报（没有版块归属）只给管理员处理。
-    if (! Perm::can($me, 'admin.content')) {
-        $reports = array_values(array_filter($reports, function ($r) use ($me) {
-            $fid = (int) ($r['forum_id'] ?? 0);
-            return $fid > 0 && Perm::can($me, 'moderation.queue', $fid);
-        }));
-    }
-    $view->adminPage('admin/reports', compact('reports'), '举报管理');
+    // 纯 GET：这一页已并入待办中心，只保留表单处理器
+    Util::redirect('index.php?r=admin.events');
 }
 
 /** 维护工具：计数重算、搜索词重建、备份下载、清理孤儿 */

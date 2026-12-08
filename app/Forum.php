@@ -480,14 +480,30 @@ final class Forum
             return ($byId[$grand]['type'] ?? '') === 'category' ? $grand : 0;
         };
 
+        // 本版版主名单：一次性取全站（首页有 10 个版块，逐版块查就是 N+1），
+        // 按 forum_id 归组后塞进节点，模板直接读 $f['mods']。
+        // 3.5.1：带上 id，模板要把名字链到用户主页；纯用户名时代加不了链接。
+        $modNames = [];
+        try {
+            foreach (DB::all('SELECT fm.forum_id, u.id, u.username FROM forum_moderators fm
+                              JOIN users u ON u.id = fm.user_id ORDER BY fm.id') as $m) {
+                $modNames[(int) $m['forum_id']][] = [
+                    'id' => (int) $m['id'],
+                    'username' => (string) $m['username'],
+                ];
+            }
+        } catch (\Throwable $e) {
+            $modNames = [];
+        }
+
         $grouped = [];
         foreach ($all as $f) {
             if ($f['type'] !== 'forum') {
                 continue;
             }
+            $f['mods'] = $modNames[(int) $f['id']] ?? [];
             $grouped[$catOf($f)][] = $f;
         }
-
         $tree = [];
         foreach ($all as $f) {
             if ($f['type'] !== 'category') {
@@ -573,23 +589,184 @@ final class Forum
         return true;
     }
 
-    /** 主题列表：越权版块直接返回 null（调用方 404） */
-    public static function threads(int $forumId, int $offset, int $limit): array
+    /**
+     * 主题列表：越权版块直接返回 null（调用方 404）
+     *
+     * 3.5.0 三级置顶：除了本版置顶，全站置顶与所属分区的置顶也要出现在每个版块列表顶部
+     * （否则「全站置顶」只在自己版块里可见，名不副实）。排序按 scope 权值，再按最后回复。
+     * WHERE 由 listWhere() 统一生成，列表与计数共用，避免两处条件写歪导致分页错位。
+     */
+    /**
+     * 版块内主题列表排序：白名单映射，绝不把用户输入拼进 SQL。
+     * 3.5.1：置顶始终第一，排序只决定非置顶主题的顺序。
+     */
+    public static function threadSortOrder(string $sort): string
     {
+        $map = [
+            'last'     => 't.last_post_at DESC, t.id DESC',
+            'created'  => 't.created_at DESC, t.id DESC',
+            'replies'  => 't.reply_count DESC, t.last_post_at DESC, t.id DESC',
+            'featured' => 't.is_featured DESC, t.last_post_at DESC, t.id DESC',
+        ];
+        return $map[$sort] ?? $map['last'];
+    }
+
+    public static function threads(int $forumId, int $offset, int $limit, string $sort = 'last'): array
+    {
+        $parentId = self::parentCategoryId($forumId);
+        $order = self::threadSortOrder($sort);
         $sql = 'SELECT t.*, u.username AS author,
                        (SELECT COUNT(*) FROM posts p WHERE p.thread_id = t.id AND p.deleted_at IS NULL) AS post_total,
                        (SELECT COUNT(*) FROM polls pl WHERE pl.thread_id = t.id) AS has_poll
                 FROM threads t JOIN users u ON u.id = t.user_id
-                WHERE t.forum_id = ? AND t.deleted_at IS NULL AND t.status = ?
-                ORDER BY t.is_pinned DESC, t.last_post_at DESC
-                LIMIT ? OFFSET ?';
-        return DB::all($sql, [$forumId, 'published', $limit, $offset]);
+                WHERE ' . self::listWhere() . "
+                ORDER BY CASE t.pin_scope WHEN 'site' THEN 3 WHEN 'category' THEN 2 WHEN 'forum' THEN 1 ELSE 0 END DESC,
+                         $order
+                LIMIT ? OFFSET ?";
+        return DB::all($sql, [$forumId, $parentId, 'published', $limit, $offset]);
     }
 
-    public static function threadCount(int $forumId): int
+    /**
+     * 版块列表的 WHERE 片段。
+     * 占位符顺序固定为：forumId, parentCategoryId, status。
+     */
+    private static function listWhere(): string
     {
-        return (int) DB::scalar('SELECT COUNT(*) FROM threads WHERE forum_id = ? AND deleted_at IS NULL AND status = ?',
-            [$forumId, 'published']);
+        return "(t.forum_id = ? OR t.pin_scope = 'site'
+                 OR (t.pin_scope = 'category' AND t.pin_forum_id = ?))
+                AND t.deleted_at IS NULL AND t.status = ?";
+    }
+
+    /** 版块所属分区的 id（没有分区返回 0） */
+    public static function parentCategoryId(int $forumId): int
+    {
+        if ($forumId <= 0) {
+            return 0;
+        }
+        try {
+            return (int) (DB::scalar('SELECT parent_id FROM forums WHERE id = ?', [$forumId]) ?? 0);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
+     * 三级置顶：none / forum / category / site。
+     *
+     * is_pinned 同步写成投影（scope<>none 时为 1），让仍读旧字段的主题与插件不失效。
+     * 权限：本版置顶走 thread.pin（版主）；分区与全站置顶只给管理员及以上——
+     * 让一个版主把帖顶到全站首页，等于给了他跨版曝光权。
+     */
+    public static function setPin(int $tid, string $scope, array $actor): string
+    {
+        if (! in_array($scope, ['none', 'forum', 'category', 'site'], true)) {
+            throw new \InvalidArgumentException('置顶范围不合法');
+        }
+        $t = DB::one('SELECT t.id, t.forum_id, f.parent_id FROM threads t
+                      LEFT JOIN forums f ON f.id = t.forum_id WHERE t.id = ?', [$tid]);
+        if (! $t) {
+            throw new \InvalidArgumentException('主题不存在');
+        }
+        $fid = (int) $t['forum_id'];
+        \Core\Perm::require($actor, 'thread.pin', $fid);
+        if (in_array($scope, ['site', 'category'], true)
+            && ! \Core\Perm::can($actor, 'admin.content')) {
+            throw new \InvalidArgumentException('只有管理员可以设置分区或全站置顶');
+        }
+        $catId = (int) ($t['parent_id'] ?? 0);
+        if ($scope === 'category' && $catId <= 0) {
+            throw new \InvalidArgumentException('该版块没有所属分区，无法分区置顶');
+        }
+        DB::run('UPDATE threads SET pin_scope = ?, pin_forum_id = ?, is_pinned = ?, updated_at = ? WHERE id = ?', [
+            $scope,
+            $scope === 'category' ? $catId : null,
+            $scope === 'none' ? 0 : 1,
+            gmdate('Y-m-d H:i:s'),
+            $tid,
+        ]);
+        return [
+            'none' => '已取消置顶',
+            'forum' => '已设为本版置顶',
+            'category' => '已设为分区置顶',
+            'site' => '已设为全站置顶',
+        ][$scope];
+    }
+
+    /** 置顶徽标文案（视图用） */
+    public static function pinLabel(?string $scope): string
+    {
+        return [
+            'site' => '全站置顶', 'category' => '分区置顶', 'forum' => '置顶',
+        ][$scope ?? ''] ?? '';
+    }
+
+    /** 置顶徽标 CSS 类（视图用）：tag-pin-site / tag-pin-cat / tag-pin-forum */
+    public static function pinClass(?string $scope): string
+    {
+        return [
+            'site' => 'tag-pin-site', 'category' => 'tag-pin-cat', 'forum' => 'tag-pin',
+        ][$scope ?? ''] ?? 'tag-pin';
+    }
+
+    /** 某人管理的版块 id 列表（版主触发处罚时的默认范围） */
+    public static function moderatorForums(int $userId): array
+    {
+        if ($userId <= 0) {
+            return [];
+        }
+        try {
+            return array_map('intval', array_column(
+                DB::all('SELECT forum_id FROM forum_moderators WHERE user_id = ? ORDER BY id', [$userId]),
+                'forum_id'
+            ));
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** 单版块的版主用户名列表（版块页标题下方那一行） */
+    /**
+     * 本版版主名单（带 id 与用户名）。
+     * 3.5.1：模板要把名字链到用户主页，所以不再只返回用户名字符串。
+     * 每项形如 ['id' => 12, 'username' => '老周']。
+     */
+    public static function moderatorNames(int $forumId): array
+    {
+        if ($forumId <= 0) {
+            return [];
+        }
+        try {
+            $rows = DB::all('SELECT u.id, u.username FROM forum_moderators fm
+                             JOIN users u ON u.id = fm.user_id
+                             WHERE fm.forum_id = ? ORDER BY fm.id', [$forumId]);
+            return array_map(static fn (array $r): array => [
+                'id' => (int) $r['id'],
+                'username' => (string) $r['username'],
+            ], $rows);
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** 主题所属版块 id（禁言校验、举报归属都要用） */
+    public static function forumOfThread(int $threadId): int
+    {
+        if ($threadId <= 0) {
+            return 0;
+        }
+        try {
+            return (int) (DB::scalar('SELECT forum_id FROM threads WHERE id = ?', [$threadId]) ?? 0);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    public static function threadCount(int $forumId): int    {
+        $parentId = self::parentCategoryId($forumId);
+        return (int) DB::scalar(
+            'SELECT COUNT(*) FROM threads t WHERE ' . self::listWhere(),
+            [$forumId, $parentId, 'published']
+        );
     }
 
     /** 主题详情 + 作者（has_poll 给标题前的「投票」图标用） */
@@ -913,6 +1090,10 @@ final class Forum
             \App\Feature::deleteDraft((int) $user['id'], (int) $in['draft_id']);
         }
         self::notifyMentions($contentMd, $threadId, $postId, (int) $user['id']);
+        // 待审内容进队列时通知所有管理员，免得只有「想起来去看」才发现积压
+        if ($pending) {
+            self::notifyAdmins('新主题「' . $title . '」进入待审队列（' . (string) $forum['name'] . '）', 'thread', $threadId, (int) $user['id']);
+        }
         \Core\Hook::fire('thread.created', ['thread_id' => $threadId, 'post_id' => $postId, 'user_id' => (int) $user['id'], 'forum_id' => $forumId]);
         return $threadId;
     }
@@ -998,6 +1179,10 @@ final class Forum
                 // 通知订阅者 + @提及
                 self::notifySubscribers($threadId, $postId, (int) $user['id'], $user['username'], $thread['title']);
                 self::notifyMentions($contentMd, $threadId, $postId, (int) $user['id']);
+            } else {
+                // 待审回复也要让管理员知道，否则队列会静悄悄积压
+                self::notifyAdmins($user['username'] . ' 的回复进入待审队列（' . $thread['title'] . '）',
+                    'thread', $threadId, (int) $user['id']);
             }
             \Core\Hook::fire('post.created', ['post_id' => $postId, 'thread_id' => $threadId, 'user_id' => (int) $user['id']]);
             return $postId;
@@ -1248,6 +1433,22 @@ final class Forum
             'data' => json_encode(['text' => $text, 'count' => 1], JSON_UNESCAPED_UNICODE),
             'created_at' => $now, 'updated_at' => $now,
         ]);
+    }
+
+    /** 通知所有管理员与创始人（待审内容、移动申请这类「要有人处理」的事件） */
+    public static function notifyAdmins(string $text, string $subjectType, int $subjectId, int $actorId): void
+    {
+        try {
+            $admins = DB::all("SELECT id FROM users WHERE role IN ('admin','founder') AND status <> 'deleted'");
+        } catch (\Throwable $e) {
+            return;
+        }
+        foreach ($admins as $a) {
+            if ((int) $a['id'] === $actorId) {
+                continue;
+            }
+            self::notify((int) $a['id'], 'event', $subjectType, $subjectId, $actorId, $text);
+        }
     }
 
     /** @提及：只通知真实存在的用户名，跳过自己 */

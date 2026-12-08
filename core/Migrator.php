@@ -23,7 +23,7 @@ if (! defined('NUCTALK_ROOT')) {
 final class Migrator
 {
     /** 当前结构版本；新增列/表时同步 +1 并写入 steps() */
-    public const VERSION = '3.4.0';
+    public const VERSION = '3.5.0';
 
     /** 本次请求的结构是否已经补齐（Auth 据此决定能不能把会话放进数据库） */
     private static bool $ready = false;
@@ -66,6 +66,12 @@ final class Migrator
             // 4. 用户组/权限模型升级：补默认组（实习会员、创始人）、
             //    把最早的管理员提升为创始人、给老用户补 group_id、写初始组权限。
             \App\Group::upgrade();
+
+            // 4.5 3.5.0 三项功能（三级置顶 / 移动申请 / 处罚三档）的一次性数据搬运。
+            //     必须放在补列与 SchemaExtra::install 之后，且全部幂等。
+            self::upgradePinScopes();
+            self::upgradeLegacyBans();
+            self::cleanupModeratorBanPerm();
 
             // 5. 记录版本
             DB::insertIgnore('schema_versions', [
@@ -169,6 +175,81 @@ final class Migrator
         }
     }
 
+    /**
+     * 3.5.0：老置顶帖迁移为「本版置顶」。
+     *
+     * 旧模型只有一个 is_pinned 布尔，语义就是「在所属版块内置顶」。若升级后一律当成
+     * 全站置顶，老站所有置顶帖会一夜之间占满首页——所以默认落到 pin_scope='forum'。
+     * is_pinned 保留为投影（不归零），老主题/插件读它仍然正确。
+     * 幂等：只处理 pin_scope 还是 'none' 而 is_pinned=1 的行。
+     */
+    private static function upgradePinScopes(): void
+    {
+        try {
+            DB::run("UPDATE threads SET pin_scope = 'forum' WHERE is_pinned = 1 AND pin_scope = 'none'");
+            DB::run("UPDATE threads SET is_pinned = 0 WHERE pin_scope = 'none' AND is_pinned <> 0");
+        } catch (\Throwable $e) {
+            return; // 列还没补上（极早期库），下次请求再试
+        }
+    }
+
+    /**
+     * 3.5.0：把老的 users.status='banned' 补成一条永久 ban 记录。
+     *
+     * 升级前封禁没有原因、没有期限、没有操作人，后台看不出所以然。补的记录
+     * created_by=0、reason 标注「历史封禁」，管理员可在处罚面板里解除或改成有期限。
+     * 幂等：该用户已有生效中的 ban 记录就跳过。
+     */
+    private static function upgradeLegacyBans(): void
+    {
+        try {
+            $rows = DB::all("SELECT u.id, u.status FROM users u
+                             WHERE u.status = 'banned'
+                               AND NOT EXISTS (
+                                   SELECT 1 FROM bans b
+                                   WHERE b.user_id = u.id AND b.type = 'ban'
+                                     AND b.is_active = 1 AND b.revoked_at IS NULL
+                               )");
+            $now = gmdate('Y-m-d H:i:s');
+            foreach ($rows as $r) {
+                DB::insert('bans', [
+                    'user_id'    => (int) $r['id'],
+                    'reason'     => '历史封禁（升级前，未记录原因）',
+                    'expires_at' => null,
+                    'is_active'  => 1,
+                    'created_by' => 0,
+                    'created_at' => $now,
+                    'type'       => 'ban',
+                    'scope_type' => 'site',
+                    'scope_id'   => null,
+                    'days'       => null,
+                    // 标记来源，日后能一眼分清「升级前就封着的」和「升级后下的处罚」：
+                    // 前者没有期限也没有操作人，不该被当成一次可追责的处罚
+                    'source'     => 'legacy',
+                ]);
+            }
+        } catch (\Throwable $e) {
+            return;
+        }
+    }
+
+    /**
+     * 3.5.0：清掉「版主可封禁」的残留授权行。
+     *
+     * user.ban 档位从 moderator 提到 admin 后，老库里若曾为 moderator 角色
+     * 在某版块显式 allow 过 user.ban，那行不会再被读到（档位不够），但留着会让
+     * 站长在版块权限页里误以为版主还有封禁权。
+     */
+    private static function cleanupModeratorBanPerm(): void
+    {
+        try {
+            DB::run("DELETE FROM forum_permissions
+                     WHERE subject_type = 'role' AND subject_id = 'moderator' AND permission_key = 'user.ban'");
+        } catch (\Throwable $e) {
+            return;
+        }
+    }
+
     /** @return array<int, array{0:string,1:string,2:string}> */
     private static function columns(): array
     {
@@ -209,6 +290,19 @@ final class Migrator
             // 3.4.0：后台建的号、被管理员重置过密码的号，登录后必须先改密码。
             //     老库默认 0，升级不会把已登录的人挡在新页面上。
             ['users', 'must_change_pw', DB::driver() === 'mysql' ? 'TINYINT(1) NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0'],
+            // 3.5.0：三级置顶。老库先补列，再由 upgradePinScopes() 把 is_pinned=1 迁成「本版置顶」。
+            ['threads', 'pin_scope', "VARCHAR(8) NOT NULL DEFAULT 'none'"],
+            ['threads', 'pin_forum_id', 'BIGINT DEFAULT NULL'],
+            // 3.5.0：处罚表（bans）扩列。新装库的 DDL 已含，这里只补老库。
+            ['bans', 'type', "VARCHAR(12) NOT NULL DEFAULT 'ban'"],
+            ['bans', 'scope_type', "VARCHAR(8) NOT NULL DEFAULT 'site'"],
+            ['bans', 'scope_id', 'BIGINT DEFAULT NULL'],
+            ['bans', 'days', 'INTEGER DEFAULT NULL'],
+            ['bans', 'revoked_at', DB::driver() === 'mysql' ? 'DATETIME DEFAULT NULL' : 'TEXT DEFAULT NULL'],
+            ['bans', 'revoked_by', 'BIGINT DEFAULT NULL'],
+            ['bans', 'revoke_reason', 'VARCHAR(255) DEFAULT NULL'],
+            ['bans', 'source', "VARCHAR(12) NOT NULL DEFAULT 'manual'"],
+            ['bans', 'source_id', 'BIGINT DEFAULT NULL'],
         ];
     }
 

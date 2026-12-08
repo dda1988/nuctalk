@@ -18,11 +18,22 @@ $canLock = $me && Perm::can($me, 'thread.lock', $fid);
 $canFeature = $me && Perm::can($me, 'thread.feature', $fid);
 $canHi = $me && Perm::can($me, 'thread.highlight', $fid);
 $canDel = $me && Perm::can($me, 'thread.delete', $fid);
+// 3.5.0：三级置顶只有管理员能设分区/全站；处罚按档位逐项放开；移动分「管理员直移」与「版主申请」
+$canPinSite = $me && Perm::can($me, 'admin.content');
+$catId = (int) ($forum['parent_id'] ?? 0);
+$canWarn = $me && \App\Penalty::canIssue($me, 'warning', $fid);
+$canMute = $me && \App\Penalty::canIssue($me, 'mute', $fid);
+$canBan = $me && \App\Penalty::canIssue($me, 'ban', null);
+$canMove = $me && Perm::can($me, 'thread.move', $fid);
+$moveDirect = $me && Perm::can($me, 'admin.content');
 $watching = ($subscription ?? 'none') === 'all';
 $closed = (bool) $thread['is_locked'];
 $hi = (string) ($thread['highlight'] ?? '');
 $bold = (int) ($thread['title_bold'] ?? 0) === 1;
 $hiName = ['red' => '红色加亮', 'blue' => '蓝色加亮', 'green' => '绿色加亮', 'orange' => '橙色加亮'][$hi] ?? '';
+// 当前置顶范围（老库只有 is_pinned，按「本版置顶」解释）
+$pinScope = (string) ($thread['pin_scope'] ?? (($thread['is_pinned'] ?? 0) ? 'forum' : 'none'));
+$pinName = \App\Forum::pinLabel($pinScope);
 
 // 按楼层归拢附件。正文里已经内嵌引用的那条不再重复列（图片在正文里已经显示过），
 // 只把「没出现在正文里」的附件挂成卡片——老版本发布时丢过图片链接，
@@ -105,7 +116,7 @@ $logLabel = [
       <span>
         这篇内容正在<b>等待审核</b>，目前只有你和管理人员能看到。
         <?php if (! empty($canReview)): ?>
-          可到 <a href="index.php?r=admin.moderation">审核队列</a> 放行或驳回。
+          可到 <a href="index.php?r=admin.events">待办中心</a> 放行或驳回。
         <?php else: ?>
           审核通过后会自动出现在版块列表里。
         <?php endif ?>
@@ -120,8 +131,9 @@ $logLabel = [
         <span>发表于 <?= Util::timeAgo($thread['created_at']) ?></span>
         <span><?= (int) $thread['view_count'] ?> 次浏览</span>
         <span><?= (int) $thread['reply_count'] ?> 条回复</span>
-        <?php if ($thread['is_pinned']): ?>
-          <span class="tf tf-pin" title="已置顶，在版块列表靠前显示"><?= Icon::svg('pin', 11) ?>置顶</span>
+        <?php $pinScope = (string) ($thread['pin_scope'] ?? ($thread['is_pinned'] ? 'forum' : 'none')); ?>
+        <?php if ($pinScope !== 'none'): ?>
+          <span class="tf tf-pin" title="<?= Util::e(\App\Forum::pinLabel($pinScope)) ?>"><?= Icon::svg('pin', 11) ?><?= Util::e(\App\Forum::pinLabel($pinScope)) ?></span>
         <?php endif ?>
         <?php if ($thread['is_featured']): ?>
           <span class="tf tf-good" title="已被设为精华"><?= Icon::svg('star', 11) ?>精华</span>
@@ -139,9 +151,9 @@ $logLabel = [
       <?php endif ?>
     </div>
     <div class="tacts">
-      <?php if ($canMod || $canLock || $canFeature || $canHi || $canDel): ?>
+      <?php if ($canMod || $canLock || $canFeature || $canHi || $canDel || $canMove): ?>
         <details class="mod-menu">
-          <summary class="btn btn-sm btn-manage" title="锁定 / 置顶 / 精华 / 加粗 / 加亮 / 删除本主题">
+          <summary class="btn btn-sm btn-manage" title="锁定 / 置顶 / 精华 / 加粗 / 加亮 / 移动 / 删除本主题">
             <?= Icon::svg('lock', 12) ?>主题管理<?= Icon::svg('chevron', 10, 'caret') ?>
           </summary>
           <div class="mod-panel">
@@ -154,11 +166,20 @@ $logLabel = [
                   <?= Icon::svg($closed ? 'unlock' : 'lock', 13, 'mi') ?><?= $closed ? '解除锁定' : '锁定主题' ?>
                 </button>
               <?php endif ?>
-              <?php if ($canMod): ?>
-                <button name="act" value="<?= $thread['is_pinned'] ? 'unpin' : 'pin' ?>">
-                  <?= Icon::svg('pin', 13, 'mi') ?><?= $thread['is_pinned'] ? '取消置顶' : '置顶主题' ?>
-                </button>
+          <?php if ($canMod): ?>
+            <div class="grp">置顶<?= $pinName !== '' ? '（当前：' . Util::e($pinName) . '）' : '' ?></div>
+            <select name="scope" class="select-mini" aria-label="置顶范围">
+              <option value="none" <?= $pinScope === 'none' ? 'selected' : '' ?>>不置顶</option>
+              <option value="forum" <?= $pinScope === 'forum' ? 'selected' : '' ?>>本版置顶</option>
+              <?php if ($catId > 0 && $canPinSite): ?>
+                <option value="category" <?= $pinScope === 'category' ? 'selected' : '' ?>>分区置顶</option>
               <?php endif ?>
+              <?php if ($canPinSite): ?>
+                <option value="site" <?= $pinScope === 'site' ? 'selected' : '' ?>>全站置顶</option>
+              <?php endif ?>
+            </select>
+            <button name="act" value="pin" type="submit"><?= Icon::svg('pin', 13, 'mi') ?>保存置顶</button>
+          <?php endif ?>
               <?php if ($canFeature): ?>
                 <button name="act" value="<?= $thread['is_featured'] ? 'unfeature' : 'feature' ?>">
                   <?= Icon::svg('star', 13, 'mi') ?><?= $thread['is_featured'] ? '取消精华' : '设为精华' ?>
@@ -191,6 +212,32 @@ $logLabel = [
                   <input type="hidden" name="thread_id" value="<?= (int) $thread['id'] ?>">
                   <input type="hidden" name="act" value="unhighlight">
                   <button type="submit"><?= Icon::svg('close', 13, 'mi') ?>取消加亮</button>
+                </form>
+              <?php endif ?>
+            <?php endif ?>
+
+            <?php if ($canMove): ?>
+              <div class="grp">移动到其他版块<?= $moveDirect ? '' : '（需管理员审核）' ?></div>
+              <?php
+              // 目标版块：全部开放中的版块（版块名本来就是公开信息），排除当前版。
+              // 管理员提交即生效；版主提交后进待办中心等审核。
+              $moveTargets = array_values(array_filter(\App\Forum::forums(), function ($mf) use ($fid) {
+                  return ($mf['type'] ?? '') === 'forum' && ($mf['status'] ?? '') === 'open' && (int) $mf['id'] !== $fid;
+              }));
+              ?>
+              <?php if ($moveTargets): ?>
+                <form method="post" action="index.php?r=<?= $moveDirect ? 'admin.moderation' : 'user.move.request' ?>">
+                  <?= Util::csrfField() ?>
+                  <input type="hidden" name="thread_id" value="<?= (int) $thread['id'] ?>">
+                  <?php if ($moveDirect): ?><input type="hidden" name="act" value="move"><?php endif ?>
+                  <select name="forum_id" class="select-mini" aria-label="目标版块">
+                    <?php foreach ($moveTargets as $mf): ?>
+                      <option value="<?= (int) $mf['id'] ?>"><?= Util::e($mf['name']) ?></option>
+                    <?php endforeach ?>
+                  </select>
+                  <input type="text" name="reason" maxlength="120" class="input-mini"
+                         placeholder="<?= $moveDirect ? '备注（可选）' : '申请理由（可选）' ?>">
+                  <button type="submit"><?= Icon::svg('reply', 13, 'mi') ?><?= $moveDirect ? '移动' : '提交申请' ?></button>
                 </form>
               <?php endif ?>
             <?php endif ?>
@@ -259,6 +306,23 @@ $logLabel = [
             <?= $showGender ? Icon::gender($p['author_gender'] ?? '') : '' ?>
           </div>
           <div class="auth-role"><?= \App\Group::badge(['role' => $p['author_role'] ?? 'member', 'group_id' => $p['author_group'] ?? null]) ?></div>
+          <?php
+          // 处罚徽标：已封禁所有人可见（可在设置里关掉），禁言中只有管理层可见。
+          // 判定用批量查好的 $authorPenalties，不在这里逐层查库。
+          $pen = $authorPenalties[(int) $p['user_id']] ?? [];
+          $penBan = null;
+          $penMute = null;
+          foreach ($pen as $pr) {
+              if (($pr['type'] ?? '') === 'ban' && $penBan === null) { $penBan = $pr; }
+              if (($pr['type'] ?? '') === 'mute' && $penMute === null) { $penMute = $pr; }
+          }
+          $showBanBadge = \Core\Schema::setting('penalty.badge.show', '1') === '1';
+          ?>
+          <?php if ($penBan && $showBanBadge): ?>
+            <div class="auth-pen"><span class="ubadge ubadge-ban" title="该账号已被封禁">已封禁</span></div>
+          <?php elseif ($penMute && $canMute): ?>
+            <div class="auth-pen"><span class="ubadge ubadge-mute" title="禁言至 <?= Util::e(\App\Penalty::fmt($penMute['expires_at'] ?? null)) ?>">禁言中</span></div>
+          <?php endif ?>
           <?php
           // 资料表：左边标签、右边数值，行间点线分隔。
           // 这是论坛老用户最熟的那种「帖子左侧信息栏」，一屏能扫完，比堆圆角卡片紧凑。
@@ -489,6 +553,23 @@ $logLabel = [
                 </summary>
                 <div class="mod-panel">
                   <div class="grp">第 <?= (int) $p['floor'] ?> 楼</div>
+                  <?php $isSelf = $me && (int) $me['id'] === (int) $p['user_id']; ?>
+                  <?php if (! $isSelf && ($canWarn || $canMute || $canBan)): ?>
+                    <?php
+                    $penUrl = 'index.php?r=user.penalize&id=' . (int) $p['user_id']
+                        . '&forum=' . $fid . '&from=thread&tid=' . (int) $thread['id'];
+                    ?>
+                    <?php if ($canWarn): ?>
+                      <a class="pen-link pen-warn" href="<?= $penUrl ?>&type=warning"><?= Icon::svg('bell', 13, 'mi') ?>警告此人</a>
+                    <?php endif ?>
+                    <?php if ($canMute): ?>
+                      <a class="pen-link pen-mute" href="<?= $penUrl ?>&type=mute"><?= Icon::svg('eyeoff', 13, 'mi') ?>禁言此人</a>
+                    <?php endif ?>
+                    <?php if ($canBan): ?>
+                      <a class="pen-link pen-ban" href="<?= $penUrl ?>&type=ban"><?= Icon::svg('shield', 13, 'mi') ?>封禁此人</a>
+                    <?php endif ?>
+                    <div class="grp sep">楼层操作</div>
+                  <?php endif ?>
                   <?php if ($canHide): ?>
                     <form method="post" action="index.php?r=admin.moderation">
                       <?= Util::csrfField() ?>

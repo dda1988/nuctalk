@@ -42,6 +42,9 @@ final class Perm
         'thread.pin', 'thread.feature', 'thread.lock', 'thread.highlight', 'thread.move', 'thread.delete',
         'post.edit.any', 'post.hide', 'post.delete.any', 'post.restore',
         'moderation.queue',
+        // 3.5.0：处罚权限。版主的警告/禁言只能落在自己管理的版块内；
+        // 封禁（user.ban）已提到 admin 档，不进这份清单。
+        'user.warn', 'user.mute',
     ];
 
     /** 角色名 → 展示用中文 */
@@ -72,7 +75,10 @@ final class Perm
         'post.delete.any' => ['post', '删除任意回复', 'moderator'],
         'post.restore' => ['post', '从回收站恢复', 'moderator'],
         'user.view' => ['user', '查看用户主页', 'guest'],
-        'user.ban' => ['user', '封禁用户', 'moderator'],
+        'user.warn' => ['user', '警告用户', 'moderator'],
+        'user.mute' => ['user', '禁言用户', 'moderator'],
+        'user.ban' => ['user', '封禁用户', 'admin'],
+        'user.penalty.revoke' => ['user', '解除处罚', 'admin'],
         'user.role' => ['user', '修改角色', 'admin'],
         'moderation.queue' => ['moderation', '审核队列', 'moderator'],
         'admin.access' => ['admin', '进入后台', 'admin'],

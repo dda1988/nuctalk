@@ -21,6 +21,19 @@ $me = \Core\Auth::user();
       <div class="tmeta">
         <span>主题 <b><?= number_format((int) $forum['thread_count']) ?></b></span>
         <span>帖子 <b><?= number_format((int) $forum['post_count']) ?></b></span>
+        <?php $mods = \App\Forum::moderatorNames((int) $forum['id']); ?>
+        <?php if ($mods): ?>
+          <span class="fmods"><b>版主</b> <?php
+            $links = [];
+            foreach ($mods as $m) {
+              $uid = (int) ($m['id'] ?? 0);
+              if ($uid <= 0) continue;
+              $links[] = '<a class="mod-link" href="index.php?r=user.profile&id=' . $uid . '">'
+                       . Util::e((string) ($m['username'] ?? '')) . '</a>';
+            }
+            echo implode('、', $links);
+          ?></span>
+        <?php endif ?>
         <span><?= Util::e($forum['description'] ?? '') ?></span>
       </div>
     </div>
@@ -51,6 +64,26 @@ $me = \Core\Auth::user();
 
   <?= \Core\Hook::apply('forum.above_list', '') ?>
 
+  <?php
+  // 3.5.1：主题排序切换。置顶永远在最前，这里只切非置顶主题的排法。
+  $sortCur = (string) ($sort ?? 'last');
+  $sortDefs = [
+      'last'     => '最后回复',
+      'created'  => '最新发布',
+      'replies'  => '回复最多',
+      'featured' => '精华优先',
+  ];
+  $sortBase = $_GET;
+  unset($sortBase['sort'], $sortBase['page']);
+  ?>
+  <div class="tsort">
+    <span class="tsort-lab">排序</span>
+    <?php foreach ($sortDefs as $sk => $sl): ?>
+      <?php $q = array_merge($sortBase, ['r' => 'forum.view', 'id' => (int) $forum['id'], 'sort' => $sk]); ?>
+      <a href="index.php?<?= Util::e(http_build_query($q)) ?>" class="<?= $sortCur === $sk ? 'on' : '' ?>"><?= Util::e($sl) ?></a>
+    <?php endforeach ?>
+  </div>
+
   <div class="tlist">
     <div class="tlist-head">
       <span>标题</span><span class="au">作者</span><span class="n">回复</span><span class="n">浏览</span><span>最后回复</span>
@@ -59,7 +92,10 @@ $me = \Core\Auth::user();
       <div class="tlist-row">
         <span class="tt">
           <?= \App\Forum::badgeHtml($t) ?>
-          <?php if ($t['is_pinned']): ?><em class="tag tag-pin">置顶</em><?php endif ?>
+          <?php $pinScope = (string) ($t['pin_scope'] ?? ($t['is_pinned'] ? 'forum' : 'none')); ?>
+          <?php if ($pinScope !== 'none'): ?>
+            <em class="tag <?= \App\Forum::pinClass($pinScope) ?>"><?= Util::e(\App\Forum::pinLabel($pinScope)) ?></em>
+          <?php endif ?>
           <?php if ($t['is_locked']): ?><em class="tag tag-lock">锁定</em><?php endif ?>
           <?= \Core\Hook::apply('thread.badges', '', ['thread' => $t]) ?>
           <a href="index.php?r=thread.view&id=<?= (int) $t['id'] ?>"<?php

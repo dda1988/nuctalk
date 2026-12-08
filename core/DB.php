@@ -110,7 +110,7 @@ final class DB
         'settings', 'notifications', 'audit_logs',
         'user_profiles', 'sessions', 'two_factors', 'password_reset_tokens',
         'attachments', 'tags', 'tag_thread', 'polls', 'poll_options', 'poll_votes',
-        'subscriptions', 'thread_reads', 'drafts', 'reports', 'bans',
+        'subscriptions', 'thread_reads', 'drafts', 'reports', 'bans', 'move_requests',
         'jobs', 'failed_jobs', 'schema_versions', 'stats_daily', 'search_terms',
         'blocked_users',
     ];

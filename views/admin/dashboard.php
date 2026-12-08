@@ -16,8 +16,8 @@ if (! defined('NUCTALK_ROOT')) {
   <a class="dash-card" href="#">
     <div class="dash-num"><?= $stats['posts'] ?></div><div class="dash-label">帖子总数</div>
   </a>
-  <a class="dash-card" href="index.php?r=admin.moderation">
-    <div class="dash-num <?= $stats['pending'] ? 'warn' : '' ?>"><?= $stats['pending'] ?></div><div class="dash-label">待审核</div>
+  <a class="dash-card" href="index.php?r=admin.events">
+    <div class="dash-num <?= $stats['pending'] ? 'warn' : '' ?>"><?= $stats['pending'] ?></div><div class="dash-label">待办</div>
   </a>
 </div>
 <section class="panel">

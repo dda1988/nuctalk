@@ -149,7 +149,25 @@ final class Auth
         if (! $id) return null;
 
         $row = DB::one('SELECT * FROM users WHERE id = :id', [':id' => $id]);
-        if (! $row || in_array((string) $row['status'], ['banned', 'deleted', 'pending'], true)) {
+        if (! $row) {
+            self::logout();
+            return null;
+        }
+
+        // 封禁到期懒解封：库里 status 还是 banned，但处罚表里已经没有生效中的 ban
+        // （到期或已被撤销）→ 回写 active 并放行。不做定时任务，省掉运维负担。
+        // 注意必须在「判断 status」之前处理，否则同一请求里会读到旧状态直接登出。
+        if ((string) $row['status'] === 'banned') {
+            try {
+                if (\App\Penalty::releaseIfExpired((int) $row['id'])) {
+                    $row['status'] = 'active';
+                }
+            } catch (\Throwable $e) {
+                // 处罚表还没就绪（升级途中）：保持原行为，不放行
+            }
+        }
+
+        if (in_array((string) $row['status'], ['banned', 'deleted', 'pending'], true)) {
             self::logout();
             return null;
         }

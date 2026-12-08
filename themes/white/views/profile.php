@@ -73,9 +73,43 @@ $tabUrl = static fn (string $k): string => 'index.php?r=user.profile&id=' . (int
         <a class="btn btn-sm btn-ghost" href="index.php?r=user.sessions">登录设备</a>
       <?php elseif ($me): ?>
         <a class="btn btn-sm btn-primary" href="index.php?r=messages&to=<?= (int) $u['id'] ?>">发私信</a>
+        <?php
+        // 有权限者才看到处罚入口；无权限者连痕迹都没有。
+        // 版主必须带上自己管辖的版块，否则 canIssue 会按「无范围」直接拒绝。
+        $pUrl = 'index.php?r=user.penalize&id=' . (int) $u['id'] . '&from=profile';
+        $pScope = null;
+        if ((string) ($me['role'] ?? '') === 'moderator') {
+            $pScope = \App\Forum::moderatorForums((int) $me['id'])[0] ?? 0;
+            if ($pScope <= 0) {
+                $pScope = null;
+            }
+        }
+        $pWarn = \App\Penalty::canIssue($me, 'warning', $pScope);
+        $pMute = \App\Penalty::canIssue($me, 'mute', $pScope);
+        $pBan = \App\Penalty::canIssue($me, 'ban', $pScope);
+        ?>
+        <?php if ($pWarn || $pMute || $pBan): ?>
+          <details class="pen-menu">
+            <summary class="btn btn-sm btn-ghost">处罚 ▾</summary>
+            <div class="pen-pop">
+              <?php if ($pWarn): ?><a href="<?= $pUrl ?>&type=warning">警告…</a><?php endif ?>
+              <?php if ($pMute): ?><a href="<?= $pUrl ?>&type=mute">禁言…</a><?php endif ?>
+              <?php if ($pBan): ?><a href="<?= $pUrl ?>&type=ban" class="danger">封禁…</a><?php endif ?>
+            </div>
+          </details>
+        <?php endif ?>
       <?php endif ?>
     </div>
   </div>
+
+  <?php
+  // 封禁公开展示（禁言不公开，避免当面冲突）；可在设置里关掉
+  $uPen = \App\Penalty::statusOf((int) $u['id']);
+  $showBanBadge = \Core\Schema::setting('penalty.badge.show', '1') === '1';
+  ?>
+  <?php if (! empty($uPen['ban']) && $showBanBadge): ?>
+    <div class="prof-pen-note">该账号因违反社区规则已被封禁。</div>
+  <?php endif ?>
 
   <?php if (! empty($u['bio'])): ?>
     <p class="profile-bio"><?= Util::e($u['bio']) ?></p>

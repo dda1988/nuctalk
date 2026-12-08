@@ -198,6 +198,11 @@ final class SchemaExtra
                 created_at {$ts} NOT NULL
             ){$engine}",
 
+            // 处罚表（表名沿用早期预留的 bans，实际承载 警告/禁言/封禁 三档）。
+            // type=warning|mute|ban；scope_type=site|forum；expires_at=NULL 表示永久；
+            // is_active 只是粗筛，真正的生效判定还要看 revoked_at 与 expires_at（见 App\Penalty）。
+            // 注意：mute / warning 绝不写 users.status，否则会触发 Auth 的封禁登出，
+            // 把「禁言」变成「封号」。
             "CREATE TABLE IF NOT EXISTS {$T('bans')} (
                 id {$id},
                 user_id {$int} DEFAULT NULL,
@@ -206,6 +211,31 @@ final class SchemaExtra
                 expires_at {$ts} DEFAULT NULL,
                 is_active {$bool} NOT NULL DEFAULT 1,
                 created_by {$int} DEFAULT NULL,
+                created_at {$ts} NOT NULL,
+                type VARCHAR(12) NOT NULL DEFAULT 'ban',
+                scope_type VARCHAR(8) NOT NULL DEFAULT 'site',
+                scope_id {$int} DEFAULT NULL,
+                days INTEGER DEFAULT NULL,
+                revoked_at {$ts} DEFAULT NULL,
+                revoked_by {$int} DEFAULT NULL,
+                revoke_reason VARCHAR(255) DEFAULT NULL,
+                source VARCHAR(12) NOT NULL DEFAULT 'manual',
+                source_id {$int} DEFAULT NULL
+            ){$engine}",
+
+            // 主题移动申请：版主发起、管理员审核。
+            // 管理员自己移动不写这张表（直接生效，只留审计），因此这里的行都是「待审/已审」的申请。
+            "CREATE TABLE IF NOT EXISTS {$T('move_requests')} (
+                id {$id},
+                thread_id {$int} NOT NULL,
+                from_forum_id {$int} NOT NULL,
+                to_forum_id {$int} NOT NULL,
+                requested_by {$int} NOT NULL,
+                reason VARCHAR(255) DEFAULT NULL,
+                status VARCHAR(12) NOT NULL DEFAULT 'pending',
+                handler_id {$int} DEFAULT NULL,
+                handled_at {$ts} DEFAULT NULL,
+                handle_note VARCHAR(255) DEFAULT NULL,
                 created_at {$ts} NOT NULL
             ){$engine}",
 
@@ -354,6 +384,12 @@ final class SchemaExtra
             ['drafts', 'ix_draft_user', false, ['user_id']],
             ['reports', 'ix_report_status', false, ['status']],
             ['bans', 'ix_bans_user', false, ['user_id']],
+            ['bans', 'ix_bans_active', false, ['user_id', 'type', 'is_active']],
+            ['bans', 'ix_bans_expires', false, ['expires_at']],
+            ['bans', 'ix_bans_operator', false, ['created_by']],
+            ['move_requests', 'ix_move_status', false, ['status', 'created_at']],
+            ['move_requests', 'ix_move_thread', false, ['thread_id']],
+            ['move_requests', 'ix_move_requester', false, ['requested_by']],
             ['stats_daily', 'uq_stat_date', true, ['stat_date']],
             ['search_terms', 'ix_term', false, ['term']],
             ['search_terms', 'ix_term_post', false, ['post_id']],
@@ -369,6 +405,8 @@ final class SchemaExtra
             ['user_tokens', 'ix_user_token_user', false, ['user_id', 'kind']],
             ['forum_moderators', 'uq_forum_mod', true, ['forum_id', 'user_id']],
             ['forum_moderators', 'ix_forum_mod_user', false, ['user_id']],
+            // 3.5.0：三级置顶的排序索引（老库升级也走这条，Schema::indexes 只在全新安装时跑）
+            ['threads', 'ix_threads_pin', false, ['forum_id', 'pin_scope', 'last_post_at']],
         ];
         $isMysql = DB::driver() === 'mysql';
         foreach ($idx as [$table, $name, $unique, $cols]) {

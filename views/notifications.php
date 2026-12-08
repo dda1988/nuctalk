@@ -7,8 +7,10 @@ if (! defined('NUCTALK_ROOT')) {
 
 /** @var array $notes */
 use Core\Util;
-$icons = ['reply' => '回', 'mention' => '@', 'message' => '信', 'quote' => '引', 'like' => '赞', 'system' => '系'];
-$labels = ['reply' => '回复', 'mention' => '提及', 'message' => '私信', 'quote' => '引用', 'like' => '点赞', 'system' => '系统'];
+$icons = ['reply' => '回', 'mention' => '@', 'message' => '信', 'quote' => '引', 'like' => '赞', 'system' => '系',
+          'penalty' => '罚', 'event' => '待'];
+$labels = ['reply' => '回复', 'mention' => '提及', 'message' => '私信', 'quote' => '引用', 'like' => '点赞', 'system' => '系统',
+           'penalty' => '处罚', 'event' => '待办'];
 ?>
 <div class="page-head">
   <h1>通知</h1>
@@ -25,6 +27,12 @@ $labels = ['reply' => '回复', 'mention' => '提及', 'message' => '私信', 'q
           $link = 'index.php?r=thread.view&id=' . (int) $n['subject_id'];
       } elseif ($n['subject_type'] === 'conversation') {
           $link = 'index.php?r=message.view&id=' . (int) $n['subject_id'];
+      }
+      // 处罚通知点进去看「我的处罚记录」；待办通知只给管理层，落到待办中心
+      if ($type === 'penalty') {
+          $link = 'index.php?r=user.penalty';
+      } elseif ($type === 'event' && \Core\Perm::can(\Core\Auth::user(), 'moderation.queue')) {
+          $link = 'index.php?r=admin.events';
       }
       ?>
       <div class="note-row">

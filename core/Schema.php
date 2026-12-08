@@ -137,6 +137,11 @@ final class Schema
                 type VARCHAR(12) NOT NULL DEFAULT 'normal',
                 status VARCHAR(16) NOT NULL DEFAULT 'published',
                 is_pinned {$bool} NOT NULL DEFAULT 0,
+                -- 置顶范围：none / forum（本版）/ category（本分区）/ site（全站）。
+                -- is_pinned 保留为「是否置顶」的投影（pin_scope<>'none' 时为 1），
+                -- 老主题/插件读它不会失效；排序与徽章一律以 pin_scope 为准。
+                pin_scope VARCHAR(8) NOT NULL DEFAULT 'none',
+                pin_forum_id {$int} DEFAULT NULL,
                 is_featured {$bool} NOT NULL DEFAULT 0,
                 is_locked {$bool} NOT NULL DEFAULT 0,
                 highlight VARCHAR(16) DEFAULT NULL,
@@ -250,6 +255,8 @@ final class Schema
             ['forums', 'uq_forums_slug', true, ['slug']],
             ['forums', 'ix_forums_parent', false, ['parent_id', 'position']],
             ['threads', 'ix_threads_forum', false, ['forum_id', 'is_pinned', 'last_post_at']],
+            // 三级置顶后的排序索引。旧索引保留（升级不删，回退安全），排序走这一条。
+            ['threads', 'ix_threads_pin', false, ['forum_id', 'pin_scope', 'last_post_at']],
             ['posts', 'uq_posts_floor', true, ['thread_id', 'floor']],
             ['reactions', 'uq_reactions', true, ['user_id', 'target_type', 'target_id', 'type']],
             ['settings', 'uq_settings_key', true, ['key_name']],

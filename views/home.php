@@ -18,6 +18,17 @@ $iconOf = static function (array $f): string {
     $map = ['chat' => 'chat', 'tech' => 'tech', 'support' => 'qa', 'notice' => 'notice', 'announce' => 'notice'];
     return $map[$slug] ?? 'chat';
 };
+/** 版主名字链到用户主页；数据项形如 ['id'=>12,'username'=>'老周']。 */
+$modLinks = static function (array $mods, int $limit = 3): string {
+    $out = [];
+    foreach (array_slice($mods, 0, $limit) as $m) {
+        $uid = (int) ($m['id'] ?? 0);
+        if ($uid <= 0) continue;
+        $out[] = '<a class="mod-link" href="index.php?r=user.profile&id=' . $uid . '">'
+               . Util::e((string) ($m['username'] ?? '')) . '</a>';
+    }
+    return implode('、', $out);
+};
 $forumCount = 0;
 foreach ($tree as $c) {
     foreach ($c['children'] as $f) {
@@ -72,16 +83,19 @@ foreach ($tree as $c) {
       <div class="fgrid fg-<?= $cols ?>">
         <?php foreach ($cat['children'] as $f): ?>
           <?php $td = (int) ($todayByForum[(int) $f['id']] ?? 0); ?>
-          <a class="fg-item" href="index.php?r=forum.view&id=<?= (int) $f['id'] ?>">
+          <div class="fg-item">
             <span class="fg-ico"><img src="assets/forum-icons/<?= Util::e($iconOf($f)) ?>.svg" width="26" height="26" alt=""></span>
             <span class="fg-body">
-              <span class="fg-name"><?= Util::e($f['name']) ?></span>
+              <a class="fg-name fg-stretch" href="index.php?r=forum.view&id=<?= (int) $f['id'] ?>"><?= Util::e($f['name']) ?></a>
               <?php if (! empty($f['description'])): ?>
                 <span class="fg-desc"><?= Util::e($f['description']) ?></span>
               <?php endif ?>
               <span class="fg-meta"><?= (int) $f['thread_count'] ?> 主题 · <?= (int) $f['post_count'] ?> 帖<?php if ($td > 0): ?> · <b class="fg-hot">今日 <?= $td ?></b><?php endif ?></span>
+              <?php if (! empty($f['mods'])): ?>
+                <span class="fg-mods"><b>版主</b> <?= $modLinks($f['mods']) ?></span>
+              <?php endif ?>
             </span>
-          </a>
+          </div>
         <?php endforeach ?>
       </div>
       <?php if (empty($cat['children'])): ?>
@@ -104,7 +118,7 @@ foreach ($tree as $c) {
           <?php if (! empty($f['description'])): ?>
             <div class="fdesc"><?= Util::e($f['description']) ?></div>
           <?php endif ?>
-          <div class="fmeta"><?= (int) $f['thread_count'] ?> 主题 · <?= (int) $f['post_count'] ?> 帖 · 今日 <?= (int) ($todayByForum[(int) $f['id']] ?? 0) ?><?php if (! empty($f['last_title'])): ?> · 最后 <?= Util::timeAgo($f['last_post_at']) ?><?php endif ?></div>
+          <div class="fmeta"><?= (int) $f['thread_count'] ?> 主题 · <?= (int) $f['post_count'] ?> 帖 · 今日 <?= (int) ($todayByForum[(int) $f['id']] ?? 0) ?><?php if (! empty($f['mods'])): ?> · <span class="fmods"><b>版主</b> <?= $modLinks($f['mods']) ?></span><?php endif ?><?php if (! empty($f['last_title'])): ?> · 最后 <?= Util::timeAgo($f['last_post_at']) ?><?php endif ?></div>
         </div>
         <span class="fstat">
           <span><?= number_format((int) $f['thread_count']) ?></span>

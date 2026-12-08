@@ -352,7 +352,16 @@ final class User
         }
         Throttle::clear($throttleKey);
         if ($user['status'] === 'banned') {
-            throw new \InvalidArgumentException('该账号已被封禁');
+            // 密码已经校验通过，这时才说明「封到几号、为什么」，不会泄露谁被封了。
+            // 同时兜一次到期懒解封：库里的 status 可能还没被 Auth 回写。
+            if (\App\Penalty::releaseIfExpired((int) $user['id'])) {
+                $user['status'] = 'active';
+            } else {
+                $ban = \App\Penalty::banned((int) $user['id']);
+                throw new \InvalidArgumentException(
+                    $ban ? \App\Penalty::blockText($ban) : '该账号已被封禁'
+                );
+            }
         }
         if ($user['status'] === 'deleted') {
             throw new \InvalidArgumentException('该账号已注销');
@@ -713,13 +722,18 @@ final class User
         }
         $actor = Auth::user() ?? [];
         $actorRole = (string) ($actor['role'] ?? '');
+        // 3.5.0：不能操作自己。早先只拦「管理员动其他管理员」，
+        // 管理员点自己的封禁按钮能把自己踢下线，解封还得找创始人。
+        if ((int) $row['id'] === (int) ($actor['id'] ?? 0)) {
+            throw new \InvalidArgumentException('不能对自己执行该操作');
+        }
         if ($actorRole === 'founder') {
             return $row;
         }
         if ((string) $row['role'] === 'founder') {
             throw new \InvalidArgumentException('创始人账号不可修改');
         }
-        if ((string) $row['role'] === 'admin' && (int) $row['id'] !== (int) ($actor['id'] ?? 0)) {
+        if ((string) $row['role'] === 'admin') {
             throw new \InvalidArgumentException('只有创始人可以管理其他管理员');
         }
         return $row;
@@ -781,6 +795,13 @@ final class User
     }
 
     /** 后台快捷封禁 / 解封 */
+    /**
+     * 直接改账号状态（老入口：后台用户列表的下拉、插件调用）。
+     *
+     * 3.5.0 起「封禁」不再只是改一个布尔字段：处罚表才是事实来源，
+     * 所以这里委托给 App\Penalty，顺手补上原因、期限与记录。
+     * 新界面走处罚面板（可填原因和时长），这条路径只作为兜底。
+     */
     public static function setStatus(int $id, string $status): void
     {
         $row = self::guardTarget($id);
@@ -790,7 +811,18 @@ final class User
         if ((string) $row['role'] === 'founder' && $status !== 'active') {
             throw new \InvalidArgumentException('创始人账号不能被封禁');
         }
-        DB::run('UPDATE users SET status = ?, updated_at = ? WHERE id = ?', [$status, gmdate('Y-m-d H:i:s'), $id]);
+        $actor = Auth::user() ?? ['id' => 0, 'role' => 'admin'];
+        if ($status === 'banned') {
+            if (\App\Penalty::banned($id) === null) {
+                \App\Penalty::issue($actor, $id, 'ban', 'site', null, null, '由后台直接封禁，未填写具体原因', ['notify' => false]);
+            }
+            return;
+        }
+        // 解封：把该用户所有生效中的封禁解除
+        foreach (\App\Penalty::active($id, 'ban', null) as $b) {
+            \App\Penalty::revoke((int) $b['id'], '由后台直接解封', $actor);
+        }
+        DB::run("UPDATE users SET status = 'active', updated_at = ? WHERE id = ?", [gmdate('Y-m-d H:i:s'), $id]);
         self::audit((int) (Auth::user()['id'] ?? 0), 'user.status', 'user', $id);
     }
 
