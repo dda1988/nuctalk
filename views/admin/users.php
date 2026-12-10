@@ -133,7 +133,7 @@ $canManage = static function (array $u) use ($actorRole): bool {
     </label>
 
     <div class="kv-list">
-      <div class="kv-row"><span>注册时间</span><span class="muted"><?= Util::e($edit['created_at']) ?></span></div>
+      <div class="kv-row"><span>注册时间</span><span class="muted"><?= Util::e(Util::local((string) $edit['created_at'])) ?></span></div>
       <div class="kv-row"><span>最后活跃</span><span class="muted"><?= Util::e($edit['last_seen_at'] ?? '—') ?></span></div>
       <div class="kv-row"><span>内容量</span><span class="muted"><?= (int) $edit['thread_count'] ?> 主题 / <?= (int) $edit['post_count'] ?> 帖</span></div>
       <div class="kv-row"><span>前台主页</span><a class="link" href="index.php?r=user.profile&id=<?= (int) $edit['id'] ?>" target="_blank">user.profile&id=<?= (int) $edit['id'] ?></a></div>

@@ -157,7 +157,7 @@ $modeOn = ($env['维护模式'] ?? '关闭') === '开启中';
               <?= Util::e($b['name']) ?>
               <?php if (! empty($b['legacy'])): ?><span class="tag tag-plain">旧版快照</span><?php endif ?>
             </td>
-            <td class="muted"><?= Util::e(gmdate('Y-m-d H:i', (int) strtotime((string) $b['created_at']))) ?> UTC</td>
+            <td class="muted"><?= Util::e(Util::local((string) $b['created_at'])) ?></td>
             <td><?= $b['driver'] === 'mysql' ? 'MySQL' : 'SQLite' ?></td>
             <td><?= Util::e(\App\Attachment::formatSize((int) $b['db_size'])) ?></td>
             <td>

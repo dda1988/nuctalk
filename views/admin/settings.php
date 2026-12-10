@@ -136,6 +136,32 @@ $missing = $missing ?? [];
         里面有 <code>views/</code> 就会覆盖对应模板，升级不会覆盖它。带「示例主题」字样的是随包附带的样板，
         复制它的整个目录、改个名字就能开始做自己的。</small>
     </label>
+    <label>站点时区 <span class="muted small">数据库统一存 UTC，页面上的时间按这里换算显示</span>
+      <?php
+      $curTz  = \Core\Util::tz();
+      $tzList = [
+          'Asia/Shanghai'    => '中国标准时间（UTC+8）',
+          'Asia/Hong_Kong'   => '中国香港（UTC+8）',
+          'Asia/Macau'       => '中国澳门（UTC+8）',
+          'Asia/Taipei'      => '中国台湾（UTC+8）',
+          'Asia/Tokyo'       => '日本（UTC+9）',
+          'Asia/Singapore'   => '新加坡（UTC+8）',
+          'Europe/London'    => '伦敦',
+          'Europe/Paris'     => '巴黎',
+          'America/New_York' => '纽约',
+          'UTC'              => 'UTC',
+      ];
+      // 后台填过别的合法时区时也要能显示出来，别被下拉框悄悄改回去
+      if (! isset($tzList[$curTz])) {
+          $tzList[$curTz] = $curTz;
+      }
+      ?>
+      <select name="site_timezone">
+        <?php foreach ($tzList as $tzKey => $tzLabel): ?>
+          <option value="<?= Util::e($tzKey) ?>" <?= $curTz === $tzKey ? 'selected' : '' ?>><?= Util::e($tzLabel) ?></option>
+        <?php endforeach ?>
+      </select>
+    </label>
     <div class="kv-list">
       <div class="kv-row"><span>顶部导航菜单</span><a class="link" href="index.php?r=admin.nav">前往「导航菜单」设置（站内功能 / 帖子链接 / 站外链接）</a></div>
     </div>

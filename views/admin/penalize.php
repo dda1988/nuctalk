@@ -53,7 +53,7 @@ $typeLabels = $types;
       </div>
     </div>
     <ul class="kv">
-      <li><span class="k">注册</span><span class="v"><?= Util::e(date('Y-m-d', strtotime((string) $target['created_at']))) ?></span></li>
+      <li><span class="k">注册</span><span class="v"><?= Util::e(Util::local((string) $target['created_at'], 'Y-m-d')) ?></span></li>
       <li><span class="k">主题 / 帖子</span><span class="v"><?= (int) $target['thread_count'] ?> / <?= (int) $target['post_count'] ?></span></li>
       <li><span class="k">最近活跃</span><span class="v"><?= Util::e(Util::timeAgo($target['last_seen_at'])) ?></span></li>
       <li><span class="k">账号状态</span><span class="v"><?= Util::e(['active' => '正常', 'banned' => '已封禁', 'pending' => '待验证', 'deleted' => '已注销'][$target['status']] ?? $target['status']) ?></span></li>

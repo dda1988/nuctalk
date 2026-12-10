@@ -592,6 +592,14 @@ function adminSettings(?array $me, $view): void
                     \Core\Schema::saveSetting($key, trim((string) $_POST[$field]));
                 }
             }
+            // 站点时区只接受 PHP 认识的时区名：填错会让 DateTimeZone 抛异常、整页打不开，
+            // 非法值直接忽略（保留旧值）比存进去安全。
+            if (isset($_POST['site_timezone'])) {
+                $tzValue = trim((string) $_POST['site_timezone']);
+                if ($tzValue !== '' && in_array($tzValue, timezone_identifiers_list(), true)) {
+                    \Core\Schema::saveSetting('site.timezone', $tzValue);
+                }
+            }
             // 公告版式：只认三种，非法值退回默认（老页面提交时没有这个字段也不会被打乱）
             if (isset($_POST['site_announcement_style'])) {
                 $style = (string) $_POST['site_announcement_style'];
@@ -774,7 +782,8 @@ function adminModeration(?array $me, $view): void
                 $done = '楼层已删除（进入回收站）';
             }
 
-            \App\Forum::recountReplies($tid);
+            // 回复数 + 版块/作者计数一起收口：隐藏和删除都会改变版块的帖子数
+            \App\Forum::settleThread($tid, [$fid]);
             DB::insert('moderation_actions', [
                 'moderator_id' => (int) $me['id'],
                 'action' => $logAction,
@@ -862,7 +871,8 @@ function adminModeration(?array $me, $view): void
                 $now = gmdate('Y-m-d H:i:s');
                 DB::run('UPDATE threads SET deleted_at = ?, status = ?, updated_at = ? WHERE id = ?', [$now, 'deleted', $now, $tid]);
                 DB::run('UPDATE posts SET deleted_at = ?, status = ? WHERE thread_id = ? AND deleted_at IS NULL', [$now, 'deleted', $tid]);
-                \App\Forum::refreshForumLast($fid);
+                // 版块计数、最后回复、作者计数一起收口（只 refreshForumLast 会留下虚高的数字）
+                \App\Forum::settleThread($tid, [$fid]);
                 $logAction = 'delete';
                 $done = '主题已移入回收站';
                 // 删除后主题页已不可访问，回到所属版块
@@ -884,8 +894,8 @@ function adminModeration(?array $me, $view): void
                     Util::flash('主题已经在该版块', 'warn');
                 } else {
                     DB::run('UPDATE threads SET forum_id = ?, updated_at = ? WHERE id = ?', [$to, gmdate('Y-m-d H:i:s'), $tid]);
-                    \App\Forum::refreshForumLast($fid);
-                    \App\Forum::refreshForumLast($to);
+                    // 源版块减、目标版块加：靠重算，不靠 ±1
+                    \App\Forum::settleThread($tid, [$fid, $to]);
                     $logAction = 'move';
                     $done = '主题已移动到「' . (string) $target['name'] . '」';
                     // 移动后原版块页已看不到它，直接把人送到新位置
@@ -953,11 +963,12 @@ function adminContent(?array $me, $view): void
             } elseif ($op === 'delete') {
                 DB::run('UPDATE posts SET deleted_at = ?, status = ?, updated_at = ? WHERE id = ?', [$now, 'deleted', $now, $pid]);
                 if ((int) $post['is_first'] === 1) {
+                    // 首帖被删 = 整条主题下线，同主题剩下的楼层一并进回收站
+                    // （和主题管理里的「删除主题」同一套规则，否则前台留下标题在、楼层全空的空壳）
                     DB::run('UPDATE threads SET deleted_at = ?, status = ?, updated_at = ? WHERE id = ?', [$now, 'deleted', $now, (int) $post['thread_id']]);
-                    $fId = (int) DB::scalar('SELECT forum_id FROM threads WHERE id = ?', [(int) $post['thread_id']]);
-                    \App\Forum::refreshForumLast($fId);
+                    DB::run('UPDATE posts SET deleted_at = ?, status = ? WHERE thread_id = ? AND deleted_at IS NULL', [$now, 'deleted', (int) $post['thread_id']]);
                 }
-                \App\Forum::recountReplies((int) $post['thread_id']);
+                \App\Forum::settleThread((int) $post['thread_id']);
                 $msg = '已删除（进入回收站）';
             } elseif ($op === 'restore') {
                 $fid = (int) DB::scalar('SELECT forum_id FROM threads WHERE id = ?', [(int) $post['thread_id']]);
@@ -984,11 +995,30 @@ function adminContent(?array $me, $view): void
             Util::redirect((string) (Util::post('back', '') ?: 'index.php?r=admin.content'));
         }
         if ($ids && $action === 'delete') {
+            $now = gmdate('Y-m-d H:i:s');
             $ph = implode(',', array_fill(0, count($ids), '?'));
-            DB::run("UPDATE posts SET deleted_at = ?, status = 'deleted' WHERE id IN ($ph)",
-                array_merge([gmdate('Y-m-d H:i:s')], $ids));
+            // 先看清这批里哪些是「首帖」：首帖被删意味着整条主题下线。
+            // 原来批量这条只改 posts，主题仍是 published，前台就变成标题在、楼层全空的空壳。
+            $rows = DB::all("SELECT id, thread_id, is_first FROM posts WHERE id IN ($ph) AND deleted_at IS NULL", $ids);
+            DB::run("UPDATE posts SET deleted_at = ?, status = 'deleted' WHERE id IN ($ph) AND deleted_at IS NULL",
+                array_merge([$now], $ids));
+            $touched = [];
+            foreach ($rows as $row) {
+                $tid = (int) $row['thread_id'];
+                $touched[$tid] = true;
+                if ((int) $row['is_first'] === 1) {
+                    DB::run('UPDATE threads SET deleted_at = ?, status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+                        [$now, 'deleted', $now, $tid]);
+                    DB::run('UPDATE posts SET deleted_at = ?, status = ? WHERE thread_id = ? AND deleted_at IS NULL',
+                        [$now, 'deleted', $tid]);
+                }
+            }
+            // 每条受影响的主题只收尾一次：回复数、版块计数、最后回复、作者计数
+            foreach (array_keys($touched) as $tid) {
+                \App\Forum::settleThread((int) $tid);
+            }
             \App\User::audit((int) $me['id'], 'content.delete', 'post', 0);
-            Util::flash('已删除 ' . count($ids) . ' 篇帖子');
+            Util::flash('已删除 ' . count($rows) . ' 篇帖子');
         } elseif ($ids && $action === 'publish') {
             // 批量通过必须走和单行「通过」相同的收口逻辑：首帖放行时同步 threads.status、
             // 版块计数和最后回复。原来只改 posts.status，前台仍然 404，属于假放行。
@@ -1108,10 +1138,12 @@ function adminMaintenance(?array $me, $view): void
             if ($task === 'recount') {
                 // 一律给被更新的表起别名：配置表前缀后 SQL 会被重写成 UPDATE nt_threads，
                 // 子查询里继续写裸名 threads.id 会报 unknown column（SQLite/MySQL 同）。
+                // 口径与 Forum::syncForumCounts()/syncUserCounts()/recountReplies() 保持一致，
+                // 否则「点一次重算数字就变」：版块只算已发布内容，用户只算未进回收站的内容。
                 // reply_count 只算回复，不含首帖（首帖不是「回复」），否则重算后每帖都多 1
                 DB::run('UPDATE threads AS th SET reply_count = (SELECT COUNT(*) FROM posts p WHERE p.thread_id = th.id AND p.deleted_at IS NULL AND p.status="published" AND p.is_first = 0)');
-                DB::run('UPDATE forums AS f SET thread_count = (SELECT COUNT(*) FROM threads t WHERE t.forum_id = f.id AND t.deleted_at IS NULL)');
-                DB::run('UPDATE forums AS f SET post_count = (SELECT COUNT(*) FROM posts p JOIN threads t ON t.id=p.thread_id WHERE t.forum_id = f.id AND p.deleted_at IS NULL)');
+                DB::run("UPDATE forums AS f SET thread_count = (SELECT COUNT(*) FROM threads t WHERE t.forum_id = f.id AND t.deleted_at IS NULL AND t.status='published')");
+                DB::run("UPDATE forums AS f SET post_count = (SELECT COUNT(*) FROM posts p JOIN threads t ON t.id=p.thread_id WHERE t.forum_id = f.id AND t.deleted_at IS NULL AND t.status='published' AND p.deleted_at IS NULL AND p.status='published')");
                 DB::run('UPDATE users AS u SET thread_count = (SELECT COUNT(*) FROM threads t WHERE t.user_id = u.id AND t.deleted_at IS NULL)');
                 DB::run('UPDATE users AS u SET post_count = (SELECT COUNT(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL)');
                 $result = '计数已全量重算';

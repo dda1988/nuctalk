@@ -118,8 +118,9 @@ final class MoveRequest
         DB::run("UPDATE move_requests SET status = 'approved', handler_id = ?, handled_at = ?, handle_note = ? WHERE id = ?",
             [(int) ($actor['id'] ?? 0), gmdate('Y-m-d H:i:s'), mb_substr(trim($note), 0, 200) ?: null, $rid]);
 
-        Forum::refreshForumLast($from);
-        Forum::refreshForumLast($to);
+        // 源版块减、目标版块加。靠重算而不是 ±1：申请单从提交到审批之间
+        // 主题可能又被删/被移动，按 ID 加减会算错。
+        Forum::settleThread((int) $row['thread_id'], [$from, $to]);
         DB::insert('moderation_actions', [
             'moderator_id' => (int) ($actor['id'] ?? 0),
             'action' => 'move',

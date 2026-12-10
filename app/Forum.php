@@ -838,17 +838,88 @@ final class Forum
     /**
      * 按实际数据重算版块的主题数/帖子数。
      * 用别名而不是 forums.id，避免表前缀场景下子查询里的外层表名没被补前缀。
+     *
+     * 口径与发帖时的 +1 保持一致：只算「已发布」的 —— 待审主题、待审楼层、
+     * 被驳回的内容在放行前都不该提前进数字。主题被删后主题数减、其楼层也不再算，
+     * 所以这里同时要求 tt.deleted_at IS NULL。
      */
     public static function syncForumCounts(int $forumId): void
     {
         DB::run(
-            'UPDATE forums AS f SET
-                thread_count = (SELECT COUNT(*) FROM threads t WHERE t.forum_id = f.id AND t.deleted_at IS NULL),
+            "UPDATE forums AS f SET
+                thread_count = (SELECT COUNT(*) FROM threads t
+                                WHERE t.forum_id = f.id AND t.deleted_at IS NULL AND t.status = 'published'),
                 post_count   = (SELECT COUNT(*) FROM posts p JOIN threads tt ON tt.id = p.thread_id
-                                WHERE tt.forum_id = f.id AND p.deleted_at IS NULL)
-             WHERE f.id = ?',
+                                WHERE tt.forum_id = f.id AND tt.deleted_at IS NULL AND tt.status = 'published'
+                                  AND p.deleted_at IS NULL AND p.status = 'published')
+             WHERE f.id = ?",
             [$forumId]
         );
+    }
+
+    /**
+     * 按实际数据重算指定用户的主题数/帖子数。
+     *
+     * 口径与发帖时一致：未进回收站就算（含待审、屏蔽），因为发帖那一刻已经 +1，
+     * 这里不重复判定状态，避免「重算一次数字就变了」。批量重算走维护工具。
+     */
+    public static function syncUserCounts(array $userIds): void
+    {
+        $ids = [];
+        foreach ($userIds as $id) {
+            $id = (int) $id;
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+        if (! $ids) {
+            return;
+        }
+        $ids = array_values($ids);
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        DB::run(
+            "UPDATE users AS u SET
+                thread_count = (SELECT COUNT(*) FROM threads t WHERE t.user_id = u.id AND t.deleted_at IS NULL),
+                post_count   = (SELECT COUNT(*) FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL)
+             WHERE u.id IN ($ph)",
+            $ids
+        );
+    }
+
+    /**
+     * 主题发生变化后的统一收尾：回复数、版块计数、版块最后回复、相关用户计数。
+     *
+     * 删除主题 / 移动主题 / 批量删除首帖都走这里。原来各处自己维护 ±1，
+     * 删除和移动那几条路只加不减，数字会长期虚高（v1.2.0 体检的 H2）。
+     * 这里一律「按实际数据重算」，所以重复调用是幂等的。
+     *
+     * @param array $extraForumIds 主题已经不在这些版块时的额外重算目标（移动场景传源版块）
+     */
+    public static function settleThread(int $threadId, array $extraForumIds = []): void
+    {
+        if ($threadId <= 0) {
+            return;
+        }
+        $thread = DB::one('SELECT id, forum_id, user_id FROM threads WHERE id = ?', [$threadId]);
+        if (! $thread) {
+            return;
+        }
+        self::recountReplies($threadId);
+
+        // 主题作者 + 所有楼层作者：删除/恢复会改变他们的主题数、帖子数
+        $authors = [(int) $thread['user_id']];
+        foreach (DB::all('SELECT DISTINCT user_id FROM posts WHERE thread_id = ?', [$threadId]) as $row) {
+            $authors[] = (int) $row['user_id'];
+        }
+        self::syncUserCounts($authors);
+
+        $forums = array_merge([(int) $thread['forum_id']], array_map('intval', $extraForumIds));
+        foreach (array_unique($forums) as $fid) {
+            if ($fid > 0) {
+                self::syncForumCounts($fid);
+                self::refreshForumLast($fid);
+            }
+        }
     }
 
     /**
@@ -874,9 +945,7 @@ final class Forum
             DB::run('UPDATE posts SET deleted_at = NULL, status = ?, updated_at = ? WHERE thread_id = ? AND deleted_at = ?', ['published', $now, $threadId, $stamp]);
         });
 
-        self::recountReplies($threadId);
-        self::syncForumCounts($fid);
-        self::refreshForumLast($fid);
+        self::settleThread($threadId);
         return true;
     }
 
@@ -895,12 +964,7 @@ final class Forum
         }
         $now = gmdate('Y-m-d H:i:s');
         DB::run('UPDATE posts SET deleted_at = NULL, status = ?, updated_at = ? WHERE id = ?', ['published', $now, $postId]);
-        self::recountReplies($tid);
-        $fid = (int) DB::scalar('SELECT forum_id FROM threads WHERE id = ?', [$tid]);
-        if ($fid > 0) {
-            self::syncForumCounts($fid);
-            self::refreshForumLast($fid);
-        }
+        self::settleThread($tid);
         return true;
     }
 

@@ -36,8 +36,6 @@ final class Penalty
     /** 可选时长（天）；null = 永久，只有管理员及以上能选 */
     public const DAYS = [1, 3, 7, 14, 30];
 
-    /** 存储一律 UTC，展示统一按站点时区（与用户资料默认值一致） */
-    private const SHOW_TZ = 'Asia/Shanghai';
 
     // ---------------------------------------------------------------- 查询
 
@@ -483,6 +481,7 @@ final class Penalty
     // ---------------------------------------------------------------- 展示
 
     /** UTC → 站点时区，'m-d H:i'（跨年带年份） */
+    /** 存储一律 UTC，展示按后台可配的站点时区（Util::tz()） */
     public static function fmt(?string $utc): string
     {
         $utc = trim((string) $utc);
@@ -491,7 +490,7 @@ final class Penalty
         }
         try {
             $dt = new \DateTime($utc, new \DateTimeZone('UTC'));
-            $dt->setTimezone(new \DateTimeZone(self::SHOW_TZ));
+            $dt->setTimezone(new \DateTimeZone(Util::tz()));
             return $dt->format($dt->format('Y') === date('Y') ? 'm-d H:i' : 'Y-m-d H:i');
         } catch (\Throwable $e) {
             return $utc;

@@ -370,7 +370,7 @@ $logLabel = [
             $editAt   = (string) (($p['edit_at'] ?? '') ?: $p['updated_at']);
             $editBy   = trim((string) ($p['edit_editor'] ?? ''));
             $editWhy  = trim((string) ($p['edit_reason'] ?? ''));
-            $editHint = '第 ' . (int) $p['edit_count'] . ' 次编辑 · ' . gmdate('Y-m-d H:i', strtotime($editAt)) . ' UTC';
+            $editHint = '第 ' . (int) $p['edit_count'] . ' 次编辑 · ' . Util::local($editAt);
             ?> · <span class="edit-note" title="<?= Util::e($editHint) ?>">本帖最后由<?php if ($editBy !== ''): ?> <a href="index.php?r=user.profile&id=<?= (int) $p['edit_editor_id'] ?>"><?= Util::e($editBy) ?></a><?php endif ?> 于 <?= Util::e(Util::timeAgo($editAt)) ?> 修改<?php if ($editWhy !== ''): ?>（原因：<?= Util::e($editWhy) ?>）<?php endif ?></span><?php endif ?></span>
           <a class="floornum" href="#post-<?= (int) $p['id'] ?>"><?= $p['is_first'] ? '楼主' : (int) $p['floor'] . ' 楼' ?></a>
         </div>

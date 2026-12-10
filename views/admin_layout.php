@@ -118,7 +118,8 @@ $permOf = [
           $on = $r === $item[0]
               || ($r === 'admin.plugin' && str_contains($item[0], 'slug=' . (string) ($_GET['slug'] ?? '')));
           ?>
-          <a href="index.php?r=<?= $item[0] ?>" class="<?= $on ? 'on' : '' ?>">
+          <?php // 导航项可能来自插件/自定义项，路由串一律转义：直接拼进 href 会成为属性注入点 ?>
+          <a href="index.php?r=<?= Util::e($item[0]) ?>" class="<?= $on ? 'on' : '' ?>">
             <?= Util::e($item[1]) ?>
             <?php if (! empty($item[2])): ?><span class="badge"><?= (int) $item[2] ?></span><?php endif ?>
           </a>

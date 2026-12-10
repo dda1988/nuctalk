@@ -61,7 +61,7 @@ $tabUrl = static fn (string $k): string => 'index.php?r=user.profile&id=' . (int
       <h1><?= Util::e($u['username']) ?><?= $isSelf || (int) ($u['show_gender'] ?? 1) === 1 ? \Core\Icon::gender($u['gender'] ?? '', 15) : '' ?></h1>
       <p class="profile-sub">
         <?= \App\Group::badge($u, true) ?>
-        <span class="dotsep">·</span> 加入于 <?= Util::e(date('Y-m-d', strtotime((string) $u['created_at']))) ?>
+        <span class="dotsep">·</span> 加入于 <?= Util::e(Util::local((string) $u['created_at'], 'Y-m-d')) ?>
       </p>
       <?php if ($showSign && ! empty($u['signature'])): ?>
         <p class="profile-sign"><?= Util::e($u['signature']) ?></p>

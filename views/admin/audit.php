@@ -16,7 +16,7 @@ if (! defined('NUCTALK_ROOT')) {
           <td><?= Util::e($l['username'] ?? '系统') ?></td>
           <td><code><?= Util::e($l['action']) ?></code></td>
           <td class="muted"><?= Util::e(($l['subject_type'] ?? '') . ' #' . ($l['subject_id'] ?? '')) ?></td>
-          <td class="muted"><?= Util::e($l['created_at']) ?></td>
+          <td class="muted"><?= Util::e(Util::local((string) $l['created_at'])) ?></td>
         </tr>
       <?php endforeach ?>
       <?php if (empty($logs)): ?><tr><td colspan="5" class="muted">暂无记录</td></tr><?php endif ?>

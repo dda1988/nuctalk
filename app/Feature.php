@@ -107,8 +107,10 @@ final class Feature
 
     private static function slug(string $name): string
     {
-        $slug = preg_replace('/[^a-z0-9]+/', '-', strtolower($name)) ?? '';
-        return $slug === '' ? 'tag-' . substr(md5($name), 0, 8) : trim($slug, '-');
+        // 先 trim 再判空：中文标签（「安装」「建议」）经过替换只剩「-」，
+        // 原来的顺序是把「-」trim 成空串后直接返回，slug 落库变成空值。
+        $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
+        return $slug === '' ? 'tag-' . substr(md5($name), 0, 8) : $slug;
     }
 
     /**

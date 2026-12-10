@@ -368,6 +368,8 @@ final class Schema
             // 站点标识：留空则前台用内置的字标与 favicon.svg
             'site.logo' => '',
             'site.favicon' => '',
+            // 展示时区：库里的时间一律 UTC，只在显示时换算（见 Util::local）
+            'site.timezone' => 'Asia/Shanghai',
             // 页脚备案信息：留空则前台不输出
             'site.icp' => '',
             'site.police' => '',
@@ -426,14 +428,14 @@ final class Schema
     {
         $mark = 'schema.defaults';
         // 每加一批新设置键就把这个数字 +1，升级时才会重新补齐（幂等，只补不覆盖）
-        if (self::setting($mark, '') === '9') {
+        if (self::setting($mark, '') === '10') {
             return;
         }
         $now = gmdate('Y-m-d H:i:s');
         foreach (self::settingDefaults() as $k => $v) {
             DB::insertIgnore('settings', ['key_name' => $k, 'value' => $v, 'updated_at' => $now]);
         }
-        self::saveSetting($mark, '9');
+        self::saveSetting($mark, '10');
     }
 
     public static function setting(string $key, string $default = ''): string

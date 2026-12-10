@@ -375,7 +375,7 @@ $logLabel = [
             // 编辑者记录缺失（老数据 / 账号已注销）时退化为作者名，别渲染出「由 于 … 修改」
             if ($editBy === '') { $editBy = (string) $p['author']; $editUid = (int) $p['user_id']; }
             $editWhy  = trim((string) ($p['edit_reason'] ?? ''));
-            $editHint = '第 ' . (int) $p['edit_count'] . ' 次编辑 · ' . gmdate('Y-m-d H:i', strtotime($editAt)) . ' UTC';
+            $editHint = '第 ' . (int) $p['edit_count'] . ' 次编辑 · ' . Util::local($editAt);
             ?> · <span class="edit-note" title="<?= Util::e($editHint) ?>">本帖最后由<?php if ($editUid > 0): ?> <a href="index.php?r=user.profile&id=<?= $editUid ?>"><?= Util::e($editBy) ?></a><?php else: ?> <?= Util::e($editBy) ?><?php endif ?> 于 <?= Util::e(Util::timeAgo($editAt)) ?> 修改<?php if ($editWhy !== ''): ?>（原因：<?= Util::e($editWhy) ?>）<?php endif ?></span><?php endif ?></span>
           <a class="floornum" href="#post-<?= (int) $p['id'] ?>"><?= $p['is_first'] ? '楼主' : (int) $p['floor'] . ' 楼' ?></a>
         </div>

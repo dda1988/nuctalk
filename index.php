@@ -103,7 +103,9 @@ switch ($route) {
             }
             $latest[] = $row;
         }
-        $todayStart = gmdate('Y-m-d 00:00:00');
+        // 「今日」按站点本地零点算：库里的时间是 UTC，直接 gmdate 零点会让北京时间的
+        // 统计在早上 8 点才翻篇（前一天 8 点到今天 8 点算作「今天」）。
+        $todayStart = \Core\Util::todayStartUtc();
         $stats = [
             'today' => (int) DB::scalar('SELECT COUNT(*) FROM posts WHERE created_at >= ? AND deleted_at IS NULL', [$todayStart]),
             'threads' => (int) DB::scalar('SELECT COUNT(*) FROM threads WHERE deleted_at IS NULL'),

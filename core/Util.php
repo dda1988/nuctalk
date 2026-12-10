@@ -135,7 +135,46 @@ final class Util
         if ($diff < 3600) return intval($diff / 60) . ' 分钟前';
         if ($diff < 86400) return intval($diff / 3600) . ' 小时前';
         if ($diff < 2592000) return intval($diff / 86400) . ' 天前';
-        return date('Y-m-d', strtotime($ts));
+        return self::local($ts, 'Y-m-d');
+    }
+
+    /** 本次请求内缓存的站点时区（一页要显示几十处时间，别每处都查一次设置） */
+    private static ?string $tz = null;
+
+    /**
+     * 站点展示时区。
+     *
+     * 库里所有时间都是 UTC（写入用 gmdate，进程时区也固定 UTC），只在显示时转本地。
+     * 后台「站点时区」可改；填了 PHP 不认识的名字就退回 Asia/Shanghai，
+     * 否则 DateTimeZone 会抛异常，整页打不开。
+     */
+    public static function tz(): string
+    {
+        if (self::$tz === null) {
+            $v = (string) Schema::setting('site.timezone', 'Asia/Shanghai');
+            self::$tz = in_array($v, timezone_identifiers_list(), true) ? $v : 'Asia/Shanghai';
+        }
+        return self::$tz;
+    }
+
+    /** UTC 时间串 → 站点本地时间；空值/坏值返回空串，占位由调用方决定 */
+    public static function local(?string $ts, string $format = 'Y-m-d H:i'): string
+    {
+        if ($ts === null || trim($ts) === '') {
+            return '';
+        }
+        $t = strtotime($ts);
+        if ($t === false) {
+            return '';
+        }
+        return (new \DateTimeImmutable('@' . $t))->setTimezone(new \DateTimeZone(self::tz()))->format($format);
+    }
+
+    /** 站点本地「今天 00:00」对应的 UTC 时间串：今日新增一类范围查询用它，别直接用 gmdate 的零点 */
+    public static function todayStartUtc(): string
+    {
+        $d = new \DateTimeImmutable('now', new \DateTimeZone(self::tz()));
+        return $d->setTime(0, 0, 0)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     }
 
     /** 简单分页：返回 [html, offset, limit] */

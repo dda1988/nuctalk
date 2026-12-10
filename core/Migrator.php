@@ -95,6 +95,9 @@ final class Migrator
         // 4.2 标签使用数一次性重算（0.15.11）：早期只加不减，标签页的数字比实际虚高。
         self::recountTagUsage();
 
+        // 4.3 标签 slug 修复（1.2.1）：中文标签曾生成空串或「-xxxxxx」，一次性改为规范值。
+        self::repairTagSlugs();
+
         // 5. 附件 / 头像目录：老站升级后也要有，后台的可写性检查才准
         foreach (['uploads', 'avatars', 'branding', 'logs'] as $sub) {
             $dir = NUCTALK_DATA . '/' . $sub;
@@ -350,6 +353,36 @@ final class Migrator
             return; // 标签表还没建（极早版本的库）：标记不写，下次请求再试
         }
         Schema::saveSetting('tag.count_recounted', '1');
+    }
+
+    /**
+     * 标签 slug 一次性修复（1.2.1）。
+     *
+     * 老版 slug() 先把中文替换成「-」再 trim，于是「安装」落库是空串、
+     * 「配置」这类撞名后补成「-224e2c」。路由用 id，不影响访问，但数据是脏的。
+     * 这里只动这两类不规范值（空串 / 以 - 开头），其他 slug 保持不变，
+     * 免得把已被外部引用的地址改掉。跑一次写标记。
+     */
+    private static function repairTagSlugs(): void
+    {
+        if (Schema::setting('tag.slug_repaired', '') === '1') {
+            return;
+        }
+        try {
+            $rows = DB::all("SELECT id, name, slug FROM tags WHERE slug = '' OR slug LIKE '-%'");
+        } catch (\Throwable $e) {
+            return; // 标签表还没建：标记不写，下次请求再试
+        }
+        foreach ($rows as $row) {
+            $rest = trim((string) $row['slug'], '-');
+            $slug = $rest === '' ? 'tag-' . substr(md5((string) $row['name']), 0, 8) : 'tag-' . $rest;
+            // 目标 slug 已被别的标签占用时退到完整哈希，绝不覆盖别人
+            if (DB::scalar('SELECT id FROM tags WHERE slug = ? AND id <> ?', [$slug, (int) $row['id']])) {
+                $slug = 'tag-' . md5((string) $row['name']);
+            }
+            DB::run('UPDATE tags SET slug = ? WHERE id = ?', [$slug, (int) $row['id']]);
+        }
+        Schema::saveSetting('tag.slug_repaired', '1');
     }
 
     /**
