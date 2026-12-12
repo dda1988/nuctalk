@@ -128,13 +128,13 @@ $missing = $missing ?? [];
       <select name="site_theme">
         <?php foreach (\Core\Theme::all() as $key => $t): ?>
           <option value="<?= Util::e($key) ?>" <?= $s('site.theme', 'default') === $key ? 'selected' : '' ?>>
-            <?= Util::e($t['name']) ?><?= $t['user'] ? ($t['sample'] ? '（示例主题）' : '（主题包）') : '' ?><?= $t['version'] !== '' ? ' v' . Util::e($t['version']) : '' ?>
+            <?= Util::e($t['name']) ?><?= $t['user'] ? ($t['beta'] ? '（测试版）' : ($t['sample'] ? '（示例主题）' : '（主题包）')) : '' ?><?= $t['version'] !== '' ? ' v' . Util::e($t['version']) : '' ?>
           </option>
         <?php endforeach ?>
       </select>
       <small>前三个是内置配色，随程序升级覆盖。想改版式就放一个主题包到 <code>themes/</code> 目录，
         里面有 <code>views/</code> 就会覆盖对应模板，升级不会覆盖它。带「示例主题」字样的是随包附带的样板，
-        复制它的整个目录、改个名字就能开始做自己的。</small>
+        复制它的整个目录、改个名字就能开始做自己的；标「测试版」的主题还在打磨，版式与细节可能随版本调整。</small>
     </label>
     <label>站点时区 <span class="muted small">数据库统一存 UTC，页面上的时间按这里换算显示</span>
       <?php
@@ -231,6 +231,36 @@ $missing = $missing ?? [];
     <div class="kv-list">
       <div class="kv-row"><span>上传链路自检</span><a class="link" href="index.php?r=admin.maintenance">前往维护工具</a></div>
     </div>
+  </section>
+
+  <section class="panel form-panel">
+    <h3>图片展示版（省流量）</h3>
+    <label class="check-line">
+      <input type="checkbox" name="upload_optimize" value="1" <?= $on('upload.optimize', '1') ? 'checked' : '' ?>>
+      上传图片时另存一份「展示版」，前台默认显示小图（推荐开启）
+    </label>
+    <div class="form-row">
+      <label>展示版长边上限（像素）<span class="muted small">800–4000</span>
+        <input type="number" name="upload_optimize_edge" min="800" max="4000" step="80" value="<?= Util::e($s('upload.optimize_edge', '1920')) ?>">
+      </label>
+      <label>画质 <span class="muted small">60–95，越大越清晰也越大</span>
+        <input type="number" name="upload_optimize_quality" min="60" max="95" value="<?= Util::e($s('upload.optimize_quality', '82')) ?>">
+      </label>
+    </div>
+    <p class="hint-block">
+      <b>原图一律保留</b>。展示版只是「缩到长边上限 + 重编码」的小图，帖子页默认用它，
+      点开或地址后加 <code>&amp;orig=1</code> 可看原图。典型手机照片可从 4MB 降到 300–500KB。
+      <br>小图、GIF 动图、PDF/压缩包等非图片会自动跳过；服务器没装 GD 或压缩失败时静默改用原图，
+      <b>不会导致上传失败</b>。
+      <br>关掉这个开关后<b>新图</b>不再生成展示版，已经生成的仍会继续使用——
+      要完全回到原图，请到「维护工具 → 清除全部展示版」。
+    </p>
+    <?php if (($attOptPending ?? 0) > 0): ?>
+      <p class="hint-block">
+        还有 <b><?= (int) $attOptPending ?></b> 张历史图片没有生成展示版，
+        去<a class="link" href="index.php?r=admin.maintenance">维护工具</a>点「优化下一批」即可分批补上。
+      </p>
+    <?php endif ?>
   </section>
 
   <section class="panel form-panel">

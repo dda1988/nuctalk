@@ -17,6 +17,10 @@ $canMod = $me && Perm::can($me, 'thread.pin', $fid);
 $canLock = $me && Perm::can($me, 'thread.lock', $fid);
 $canFeature = $me && Perm::can($me, 'thread.feature', $fid);
 $canHi = $me && Perm::can($me, 'thread.highlight', $fid);
+// 能不能点开别人的主页：由「用户组 → 查看用户主页」决定。
+// 没这权限的组（典型是游客）在帖子里看不到主页入口，连带微信/QQ/网站也一并隐藏——
+// 那几项本来就是挂在他主页上的公开资料，主页关了还漏就是白关。
+$canProfile = Perm::can($me, 'user.view');
 $canDel = $me && Perm::can($me, 'thread.delete', $fid);
 // 3.5.0：三级置顶只有管理员能设分区/全站；处罚按档位逐项放开；移动分「管理员直移」与「版主申请」
 $canPinSite = $me && Perm::can($me, 'admin.content');
@@ -276,16 +280,23 @@ $logLabel = [
     <?php endif ?>
     <article class="post<?= $p['is_first'] ? ' first' : '' ?><?= $isHidden ? ' is-hidden' : '' ?>" id="<?= $p['is_first'] ? 'post-first' : 'post-' . (int) $p['id'] ?>">
       <div class="auth">
+        <?php if ($canProfile): ?>
         <a class="auth-avatar" href="index.php?r=user.profile&id=<?= (int) $p['user_id'] ?>">
           <?= Avatar::img(['avatar' => $p['author_avatar'], 'username' => $p['author']], 80, 'avatar-img avatar-80') ?>
         </a>
+        <?php else: ?>
+        <span class="auth-avatar">
+          <?= Avatar::img(['avatar' => $p['author_avatar'], 'username' => $p['author']], 80, 'avatar-img avatar-80') ?>
+        </span>
+        <?php endif ?>
         <?php
         // 帖内资料展示：作者在「账号设置 → 帖内资料」里勾选后才显示，
         // 性别图标默认公开（只是个图标），签名与联系方式默认不公开。
+        // 联系方式和「个人主页」入口都要求访客有查看主页的权限，否则一并隐藏。
         $showGender = (int) ($p['author_show_gender'] ?? 1) === 1;
         $showSign = (int) ($p['author_show_signature'] ?? 0) === 1 && trim((string) ($p['author_signature'] ?? '')) !== '';
         $contact = [];
-        if ((int) ($p['author_show_contact'] ?? 0) === 1) {
+        if ($canProfile && (int) ($p['author_show_contact'] ?? 0) === 1) {
             // [图标, 名称, 链接(没有则 null), 显示值]
             if (! empty($p['author_website'])) {
                 $contact[] = ['home', '个人主页', (string) $p['author_website'],
@@ -301,8 +312,12 @@ $logLabel = [
         ?>
         <div class="auth-info">
           <div class="auth-name-row">
+            <?php if ($canProfile): ?>
             <a class="auth-name" href="index.php?r=user.profile&id=<?= (int) $p['user_id'] ?>"
                title="<?= Util::e($p['author']) ?> 的个人主页"><?= Util::e($p['author']) ?></a>
+            <?php else: ?>
+            <span class="auth-name"><?= Util::e($p['author']) ?></span>
+            <?php endif ?>
             <?= $showGender ? Icon::gender($p['author_gender'] ?? '') : '' ?>
           </div>
           <div class="auth-role"><?= \App\Group::badge(['role' => $p['author_role'] ?? 'member', 'group_id' => $p['author_group'] ?? null]) ?></div>
@@ -376,7 +391,7 @@ $logLabel = [
             if ($editBy === '') { $editBy = (string) $p['author']; $editUid = (int) $p['user_id']; }
             $editWhy  = trim((string) ($p['edit_reason'] ?? ''));
             $editHint = '第 ' . (int) $p['edit_count'] . ' 次编辑 · ' . Util::local($editAt);
-            ?> · <span class="edit-note" title="<?= Util::e($editHint) ?>">本帖最后由<?php if ($editUid > 0): ?> <a href="index.php?r=user.profile&id=<?= $editUid ?>"><?= Util::e($editBy) ?></a><?php else: ?> <?= Util::e($editBy) ?><?php endif ?> 于 <?= Util::e(Util::timeAgo($editAt)) ?> 修改<?php if ($editWhy !== ''): ?>（原因：<?= Util::e($editWhy) ?>）<?php endif ?></span><?php endif ?></span>
+            ?> · <span class="edit-note" title="<?= Util::e($editHint) ?>">本帖最后由<?php if ($editUid > 0 && $canProfile): ?> <a href="index.php?r=user.profile&id=<?= $editUid ?>"><?= Util::e($editBy) ?></a><?php else: ?> <?= Util::e($editBy) ?><?php endif ?> 于 <?= Util::e(Util::timeAgo($editAt)) ?> 修改<?php if ($editWhy !== ''): ?>（原因：<?= Util::e($editWhy) ?>）<?php endif ?></span><?php endif ?></span>
           <a class="floornum" href="#post-<?= (int) $p['id'] ?>"><?= $p['is_first'] ? '楼主' : (int) $p['floor'] . ' 楼' ?></a>
         </div>
 

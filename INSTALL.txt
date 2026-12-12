@@ -1,11 +1,11 @@
-叙核 NucTalk v1.2.1-beta（公测版）— 零依赖自研版
+叙核 NucTalk v1.2.2-beta（公测版）— 零依赖自研版
 ==========================================
 
 官方站：https://www.nuctalk.com/
 （文档、更新、问题反馈都在这里；程序内页脚与后台的品牌链接也指向该地址）
 
 许可：MIT。可自由使用、修改、分发，包括商业用途，保留版权声明即可。全文见包内 LICENSE。
-目录结构：约 195 个文件，约 805 KB，无任何第三方依赖。
+目录结构：约 197 个文件，约 846 KB，无任何第三方依赖。
 运行环境：PHP 8.0+（需 pdo、pdo_mysql 或 pdo_sqlite、mbstring 扩展）。
 
 【快速安装】
@@ -125,6 +125,7 @@
   views/           前台与后台模板
   assets/          原生 CSS/JS + assets/themes/ 内置配色 + forum-icons/ 版块图标
   themes/          主题包目录（0.15.0 新增）：每个主题一个子目录，可整套替换模板与配色
+                   （随包两个：素白 / 新序 Nova（测试版），后台「外观主题」直接切换）
   plugins/         插件目录（官方插件：ad_slots / friend_links / coin，以及示例 hello_nuctalk）
   data/            运行时生成：config.php、数据库、上传文件、backups/、installed.lock（请勿删除）
                    sessions/ 是会话锁目录（0.15.5 起，自动创建）

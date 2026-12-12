@@ -574,6 +574,8 @@ function adminSettings(?array $me, $view): void
                 'upload_max_mb' => 'upload.max_mb',
                 'upload_daily_mb' => 'upload.daily_mb',
                 'upload_types' => 'upload.types',
+                'upload_optimize_edge' => 'upload.optimize_edge',
+                'upload_optimize_quality' => 'upload.optimize_quality',
                 'mail_host' => 'mail.host',
                 'mail_port' => 'mail.port',
                 'mail_secure' => 'mail.secure',
@@ -611,6 +613,7 @@ function adminSettings(?array $me, $view): void
             // 开关类：勾选为 1，不勾为 0
             $bools = [
                 'upload_enabled' => 'upload.enabled',
+                'upload_optimize' => 'upload.optimize',
                 'mail_enabled' => 'mail.enabled',
                 'watermark_enabled' => 'watermark.enabled',
                 'captcha_login' => 'captcha.login',
@@ -640,6 +643,9 @@ function adminSettings(?array $me, $view): void
             // 数值兜底，避免把 0 或超大值写进去
             \Core\Schema::saveSetting('upload.max_mb', (string) max(1, min(512, (int) \Core\Schema::setting('upload.max_mb', '8'))));
             \Core\Schema::saveSetting('upload.daily_mb', (string) max(0, min(10240, (int) \Core\Schema::setting('upload.daily_mb', '200'))));
+            // 展示版的两个数值同样钳制：长边过小会让图糊成马赛克，过大会失去意义
+            \Core\Schema::saveSetting('upload.optimize_edge', (string) max(800, min(4000, (int) \Core\Schema::setting('upload.optimize_edge', '1920'))));
+            \Core\Schema::saveSetting('upload.optimize_quality', (string) max(60, min(95, (int) \Core\Schema::setting('upload.optimize_quality', '82'))));
             \Core\Schema::saveSetting('thread.hot_replies', (string) max(1, min(9999, (int) \Core\Schema::setting('thread.hot_replies', '20'))));
             \Core\Schema::saveSetting('thread.hot_views', (string) max(1, min(999999, (int) \Core\Schema::setting('thread.hot_views', '500'))));
             \Core\Schema::saveSetting('watermark.opacity', (string) max(10, min(100, (int) \Core\Schema::setting('watermark.opacity', '45'))));
@@ -678,7 +684,16 @@ function adminSettings(?array $me, $view): void
     $setLimit = max(1, (int) \Core\Schema::setting('upload.max_mb', '8')) * 1048576;
     $realLimit = min($phpLimit, $setLimit);
     $missing = \Core\Env::missingFiles();
-    $view->adminPage('admin/settings', compact('settings', 'mailResult', 'uploadOk', 'realLimit', 'missing'), '站点设置');
+    // 还有多少张历史图片没生成展示版：有的话在设置页提示去维护工具补
+    $attOptPending = 0;
+    try {
+        $attOptPending = (int) DB::scalar(
+            "SELECT COUNT(*) FROM attachments WHERE opt_key IS NULL AND mime LIKE 'image/%' AND mime <> 'image/gif'"
+        );
+    } catch (\Throwable $e) {
+        // 老库还没跑迁移：没有 opt_key 列，忽略即可
+    }
+    $view->adminPage('admin/settings', compact('settings', 'mailResult', 'uploadOk', 'realLimit', 'missing', 'attOptPending'), '站点设置');
 }
 
 /**
@@ -1167,6 +1182,25 @@ function adminMaintenance(?array $me, $view): void
                 $r = \App\Attachment::cleanOrphans();
                 $result = '孤立附件：删除记录 ' . $r['rows'] . ' 条，删除文件 ' . $r['files']
                     . ' 个，释放 ' . \App\Attachment::formatSize($r['freed']);
+            } elseif ($task === 'optimize_batch') {
+                // 存量图片补展示版：一次只跑一小批，跑完告诉还剩多少
+                $r = \App\Attachment::optimizeExisting(30);
+                if ($r['done'] === 0 && $r['skip'] === 0 && $r['fail'] === 0) {
+                    $result = $r['left'] > 0
+                        ? '没有可处理的图片（剩余 ' . $r['left'] . ' 张，可能是缺少 GD 或图已丢失）'
+                        : '全部图片都已处理，没有需要补的';
+                } else {
+                    $result = '本批处理 ' . ($r['done'] + $r['skip']) . ' 张：生成展示版 ' . $r['done']
+                        . '，跳过 ' . $r['skip'] . '，失败 ' . $r['fail'];
+                    $result .= $r['left'] > 0
+                        ? '；还剩 ' . $r['left'] . ' 张，请继续点击「优化下一批」'
+                        : '；已全部处理完毕';
+                }
+            } elseif ($task === 'optimize_clear') {
+                $r = \App\Attachment::clearOptimized();
+                $result = '已清除展示版 ' . $r['files'] . ' 个文件，释放 '
+                    . \App\Attachment::formatSize($r['freed'])
+                    . '。原图未受影响，前台已恢复使用原图。';
             } elseif ($task === 'cache') {
                 $n = 0;
                 foreach ((array) glob(NUCTALK_DATA . '/cache/*') as $f) {

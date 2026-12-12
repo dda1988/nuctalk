@@ -11,10 +11,9 @@ if (! defined('NUCTALK_ROOT')) {
       <span class="mark">叙</span>
       <h1>注册</h1>
     </div>
-    <p class="auth-sub">
-      创建账号后进入<b>实习会员</b>组，可浏览与回帖；转正后拥有完整权限。
-      <?php if (! empty($needVerify)): ?>本站开启了邮箱验证，注册后请到邮箱点确认链接。<?php endif ?>
-    </p>
+    <?php if (! empty($needVerify)): ?>
+      <p class="auth-sub">本站开启了邮箱验证，注册后请到邮箱点确认链接。</p>
+    <?php endif ?>
 
     <?php if (! empty($error)): ?>
       <div class="form-error"><span class="ico">!</span><span><?= Util::e($error) ?></span></div>
@@ -22,7 +21,7 @@ if (! defined('NUCTALK_ROOT')) {
 
     <form method="post" action="" autocomplete="off" onsubmit="if(this.password.value!==this.password_confirm.value){this.password_confirm.setCustomValidity('两次输入的密码不一致');this.password_confirm.reportValidity();return false;}return true;">
       <?= Util::csrfField() ?>
-      <label class="field"><span>用户名</span>
+      <label class="field"><span>用户名 <em>不可用 admin、管理员等保留名</em></span>
         <input type="text" name="username" maxlength="16" required autofocus placeholder="2–16 位中英文、数字"
                value="<?= Util::e(Util::postStr('username')) ?>">
       </label>

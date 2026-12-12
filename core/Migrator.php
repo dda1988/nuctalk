@@ -23,7 +23,7 @@ if (! defined('NUCTALK_ROOT')) {
 final class Migrator
 {
     /** 当前结构版本；新增列/表时同步 +1 并写入 steps() */
-    public const VERSION = '3.5.0';
+    public const VERSION = '3.6.0';
 
     /** 本次请求的结构是否已经补齐（Auth 据此决定能不能把会话放进数据库） */
     private static bool $ready = false;
@@ -306,6 +306,14 @@ final class Migrator
             ['bans', 'revoke_reason', 'VARCHAR(255) DEFAULT NULL'],
             ['bans', 'source', "VARCHAR(12) NOT NULL DEFAULT 'manual'"],
             ['bans', 'source_id', 'BIGINT DEFAULT NULL'],
+            // 3.6.0：附件「展示版」（长边压到 1920、重编码成 WebP/JPEG）。
+            //     原图不动，opt_* 全为空就表示这张图没有展示版，回放原图即可 ——
+            //     所以老库补列后行为与升级前完全一致，不需要数据搬运。
+            ['attachments', 'opt_key', 'VARCHAR(128) DEFAULT NULL'],
+            ['attachments', 'opt_mime', 'VARCHAR(128) DEFAULT NULL'],
+            ['attachments', 'opt_size', 'BIGINT DEFAULT NULL'],
+            ['attachments', 'opt_width', 'INTEGER DEFAULT NULL'],
+            ['attachments', 'opt_height', 'INTEGER DEFAULT NULL'],
         ];
     }
 

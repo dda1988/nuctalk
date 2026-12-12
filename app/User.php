@@ -45,6 +45,67 @@ final class User
         return '';
     }
 
+    /**
+     * 保留用户名：一眼看上去像「官方/管理身份」的名字。
+     *
+     * 这类名字不会带来任何技术上的提权（鉴权按 id + role，不看用户名），
+     * 真正的风险是仿冒：普通会员顶着 admin 发私信、发帖，别人会当成管理员。
+     * 所以在注册、后台建号、后台改名三个入口统一拦掉。
+     *
+     * 比较规则：去空白 + 忽略大小写 + 去掉零宽字符，
+     * 于是 Admin / ADMIN / a d m i n / admin​ 都算同一个保留名。
+     * 只做整名匹配，不拦 admin_fan 这类「包含」写法，避免误伤正常用户。
+     */
+    private const RESERVED_NAMES = [
+        // 英文与常见变体
+        'admin', 'administrator', 'admins', 'superadmin', 'sysadmin', 'root',
+        'moderator', 'mod', 'webmaster', 'master', 'owner', 'host', 'staff',
+        'official', 'system', 'support', 'service', 'guest', 'anonymous',
+        'nuctalk', 'null', 'undefined',
+        // 中文：站长/版主/客服等身份词
+        '管理员', '管理員', '超级管理员', '超管', '站長', '站长', '站长大人',
+        '版主', '总版主', '官方', '官方团队', '官方账号',
+        '客服', '系统', '系统管理员', '创始人', '创办人', '审核员', '小编',
+    ];
+
+    /** 用户名是否属于保留名（供注册/建号/改名与界面提示共用） */
+    public static function isReservedName(string $name): bool
+    {
+        // 去掉空白（含全角空格）与零宽字符，防止用 "a d m i n" 这类写法绕过
+        $probe = preg_replace('/[\s\x{3000}\x{200B}-\x{200D}\x{FEFF}]+/u', '', $name) ?? '';
+        $probe = mb_strtolower($probe, 'UTF-8');
+        if ($probe === '') {
+            return false;
+        }
+        foreach (self::RESERVED_NAMES as $one) {
+            if ($probe === mb_strtolower(trim($one), 'UTF-8')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 用户名查重：忽略大小写。
+     *
+     * MySQL 的 utf8mb4 默认排序规则不区分大小写，SQLite 区分，
+     * 于是同一个程序在两种库上行为不同：MySQL 拒绝 Admin（认为和 admin 重名），
+     * SQLite 却允许 admin 与 Admin 并存，肉眼几乎分不出来。这里统一用 LOWER() 查，
+     * 保证两种库都按「不区分大小写」判重。
+     *
+     * @param int $excludeId 改名时排除自己
+     */
+    private static function usernameTaken(string $username, int $excludeId = 0): bool
+    {
+        $sql = 'SELECT id FROM users WHERE LOWER(username) = LOWER(?)';
+        $params = [$username];
+        if ($excludeId > 0) {
+            $sql .= ' AND id <> ?';
+            $params[] = $excludeId;
+        }
+        return (bool) DB::scalar($sql . ' LIMIT 1', $params);
+    }
+
     public static function register(array $in): array
     {
         // 兜底：路由层已经挡了一次，这里再挡一次。
@@ -60,6 +121,9 @@ final class User
         if (! preg_match('/^[\x{4e00}-\x{9fa5}a-zA-Z0-9_]{2,16}$/u', $username)) {
             throw new \InvalidArgumentException('用户名需为 2-16 位中英文、数字或下划线');
         }
+        if (self::isReservedName($username)) {
+            throw new \InvalidArgumentException('这个用户名被系统保留，请换一个');
+        }
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new \InvalidArgumentException('邮箱格式不正确');
         }
@@ -70,7 +134,7 @@ final class User
         if ($password !== $password2) {
             throw new \InvalidArgumentException('两次输入的密码不一致');
         }
-        if (DB::one('SELECT id FROM users WHERE username = ?', [$username])) {
+        if (self::usernameTaken($username)) {
             throw new \InvalidArgumentException('用户名已被占用');
         }
         if (DB::one('SELECT id FROM users WHERE email = ?', [$email])) {
@@ -142,6 +206,9 @@ final class User
         if (! preg_match('/^[\x{4e00}-\x{9fa5}a-zA-Z0-9_]{2,16}$/u', $username)) {
             throw new \InvalidArgumentException('用户名需为 2-16 位中英文、数字或下划线');
         }
+        if (self::isReservedName($username)) {
+            throw new \InvalidArgumentException('这个用户名被系统保留，请换一个');
+        }
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new \InvalidArgumentException('邮箱格式不正确');
         }
@@ -154,7 +221,7 @@ final class User
         if (($err = self::passwordStrengthError($password)) !== '') {
             throw new \InvalidArgumentException($err);
         }
-        if (DB::one('SELECT id FROM users WHERE username = ?', [$username])) {
+        if (self::usernameTaken($username)) {
             throw new \InvalidArgumentException('用户名已被占用');
         }
         if (DB::one('SELECT id FROM users WHERE email = ?', [$email])) {
@@ -655,11 +722,15 @@ final class User
         if (! preg_match('/^[\x{4e00}-\x{9fa5}a-zA-Z0-9_]{2,16}$/u', $username)) {
             throw new \InvalidArgumentException('用户名需为 2-16 位中英文、数字或下划线');
         }
+        // 只在「改成新名字」时拦保留名：历史遗留的 admin 之类账号仍能正常保存其他资料，
+        // 也允许管理员把它改成别的名字（改出来就再也改不回去，符合预期）。
+        if ($username !== (string) $row['username'] && self::isReservedName($username)) {
+            throw new \InvalidArgumentException('这个用户名被系统保留，请换一个');
+        }
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new \InvalidArgumentException('邮箱格式不正确');
         }
-        $dupUser = DB::scalar('SELECT id FROM users WHERE username = ? AND id <> ?', [$username, $id]);
-        if ($dupUser) {
+        if (self::usernameTaken($username, $id)) {
             throw new \InvalidArgumentException('用户名已被占用（用户名必须唯一）');
         }
         $dupMail = DB::scalar('SELECT id FROM users WHERE email = ? AND id <> ?', [$email, $id]);

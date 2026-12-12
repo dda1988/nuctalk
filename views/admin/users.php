@@ -70,7 +70,7 @@ $canManage = static function (array $u) use ($actorRole): bool {
     <input type="hidden" name="id" value="<?= (int) $edit['id'] ?>">
 
     <div class="form-row">
-      <label>用户名 <span class="muted small">2–16 位中英文/数字/_，全局唯一</span>
+      <label>用户名 <span class="muted small">2–16 位中英文/数字/_，全局唯一；不可用 admin、管理员等保留名</span>
         <input type="text" name="username" maxlength="16" required value="<?= Util::e($edit['username']) ?>" <?= $locked ? 'disabled' : '' ?>>
       </label>
       <label>邮箱 <span class="muted small">也用于找回密码</span>
@@ -167,7 +167,7 @@ $canManage = static function (array $u) use ($actorRole): bool {
   <form method="post" action="index.php?r=admin.users&act=create" id="new-user-form">
     <?= Util::csrfField() ?>
     <div class="form-row">
-      <label>用户名 <span class="muted small">2–16 位中英文/数字/_，全局唯一</span>
+      <label>用户名 <span class="muted small">2–16 位中英文/数字/_，全局唯一；不可用 admin、管理员等保留名</span>
         <input type="text" name="username" maxlength="16" required value="<?= Util::e($old('username')) ?>" placeholder="例如 lin">
       </label>
       <label>邮箱 <span class="muted small">也用于找回密码</span>

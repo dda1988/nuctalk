@@ -1055,6 +1055,14 @@ input[type=range]{padding:0;border:none;background:none}
 .tlist-head .n{color:var(--muted)}
 .tlist-row .tm{width:110px;flex:none;color:var(--faint);font-size:11.5px;text-align:right}
 .tlist-head>span:last-child{width:110px;flex:none;text-align:right}
+/* 发现页（最新 / 热门 / 精华）：回复数到热门线时用暖色加粗，扫列表能一眼看出哪些帖在热 */
+.tlist-row .n b{font-weight:600;color:#33445B}
+.tlist-row .n.n-hot b{color:var(--hi-orange)}
+/* 置顶主题与普通主题之间的分隔：居中细字 + 两侧发丝线（方案 A） */
+.tlist-split{display:flex;align-items:center;gap:12px;padding:9px 16px;background:var(--alt);
+  border-bottom:1px solid var(--soft);font-size:11.5px;color:var(--faint);letter-spacing:.04em}
+.tlist-split>span{flex:none;text-align:center}
+.tlist-split::before,.tlist-split::after{content:"";flex:1;height:1px;background:var(--soft)}
 .panel>nav.pagination{padding:10px 14px;border-top:1px solid var(--soft);background:var(--alt)}
 
 /* 搜索 */

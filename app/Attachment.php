@@ -57,11 +57,205 @@ final class Attachment
     /** 后台允许的扩展名（留空时的兜底） */
     public const DEFAULT_TYPES = 'jpg,jpeg,png,gif,webp,pdf,zip,txt,md,doc,docx,xls,xlsx,ppt,pptx';
 
+    /**
+     * 展示版（opt_*）：原图不动，另存一份「长边压到上限、重编码」的小图供前台回放。
+     *
+     * 取舍说明（都是踩过坑才这么定的）：
+     *  - 原图一律保留。任何环节出问题，后台关掉开关 + 清一次展示版就回到老行为。
+     *  - GIF 跳过：GD 解码只取第一帧，动图会变成静图，比不压缩更糟。
+     *  - PNG 输出 PNG：转 WebP 在调色板图上偶发黑边（透明变黑），宁可体积大一点也不出显性事故。
+     *  - 处理失败一律返回 null 静默降级 —— 压缩是优化，不能变成「上传失败」的新原因。
+     */
+    private const OPT_EDGE_DEFAULT = 1920;
+
+    private const OPT_QUALITY_DEFAULT = 82;
+
+    /** 低于这个体积、且长边也没超的图不再压（已经够小，重编码只是白烧 CPU 还掉画质） */
+    private const OPT_SKIP_BYTES = 409600;
+
     private static function dir(): string
     {
         $dir = dirname(__DIR__) . '/data/uploads';
         if (! is_dir($dir)) @mkdir($dir, 0777, true);
         return $dir;
+    }
+
+    /** 展示版功能是否可用（开关 + GD 都在） */
+    private static function optEnabled(): bool
+    {
+        return Schema::setting('upload.optimize', '1') === '1'
+            && function_exists('imagecreatefromstring')
+            && function_exists('imagecreatetruecolor')
+            && function_exists('imagecopyresampled');
+    }
+
+    private static function optEdge(): int
+    {
+        return max(800, min(4000, (int) (Schema::setting('upload.optimize_edge', (string) self::OPT_EDGE_DEFAULT) ?: self::OPT_EDGE_DEFAULT)));
+    }
+
+    private static function optQuality(): int
+    {
+        return max(60, min(95, (int) (Schema::setting('upload.optimize_quality', (string) self::OPT_QUALITY_DEFAULT) ?: self::OPT_QUALITY_DEFAULT)));
+    }
+
+    /**
+     * 真彩色图里有没有真的透明像素（抽样 64×64 足够判断，全量遍历太慢）。
+     * 只用来决定「PNG 能不能安全转 WebP」；拿不准就按「有透明」处理，宁保守。
+     */
+    private static function hasAlphaPixels($im): bool
+    {
+        $w = imagesx($im);
+        $h = imagesy($im);
+        if ($w < 1 || $h < 1) {
+            return true;
+        }
+        if (! imageistruecolor($im)) {
+            // 调色板图：看有没有设置透明色索引
+            return imagecolortransparent($im) >= 0;
+        }
+        $stepX = max(1, (int) ($w / 64));
+        $stepY = max(1, (int) ($h / 64));
+        for ($y = 0; $y < $h; $y += $stepY) {
+            for ($x = 0; $x < $w; $x += $stepX) {
+                $rgba = imagecolorat($im, $x, $y);
+                if ((($rgba >> 24) & 0x7F) > 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 从已落盘的原图生成一张展示版。
+     *
+     * @return array{key:string,mime:string,size:int,width:int,height:int}|null
+     *         无需生成（太小 / GIF / 非图片 / 无 GD / 压不动）或处理失败时返回 null
+     */
+    public static function makeOptimized(string $srcPath, string $mime): ?array
+    {
+        if (! self::optEnabled() || ! is_file($srcPath)) {
+            return null;
+        }
+        $mime = strtolower($mime);
+        // GIF 会丢动画帧；非图片无从谈起
+        if (! in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            return null;
+        }
+        $info = @getimagesize($srcPath);
+        if (! $info) {
+            return null;
+        }
+        $sw = (int) $info[0];
+        $sh = (int) $info[1];
+        if ($sw < 1 || $sh < 1) {
+            return null;
+        }
+        $srcBytes = (int) @filesize($srcPath);
+        $edge = self::optEdge();
+
+        // 已经够小：长边没超且体积不大，压了只会掉画质
+        if ($sw <= $edge && $sh <= $edge && $srcBytes <= self::OPT_SKIP_BYTES) {
+            return null;
+        }
+        // 解码前的最后一道内存闸。入口已限 4000 万像素，但水印可能刚解码过一次，
+        // 这里再拦一遍，宁可少压一张也不让 GD 把主机内存吃光。
+        if ($sw > 8000 || $sh > 8000 || $sw * $sh > 30000000) {
+            return null;
+        }
+        // CMYK 的 JPEG 在 GD 里没有色彩管理，转出来会偏色。channels=4 即 CMYK（JPEG 无 alpha）。
+        if ($mime === 'image/jpeg' && (int) ($info['channels'] ?? 0) === 4) {
+            return null;
+        }
+
+        $raw = @file_get_contents($srcPath);
+        if ($raw === false) {
+            return null;
+        }
+        $im = @imagecreatefromstring($raw);
+        if (! $im) {
+            return null;
+        }
+        unset($raw);
+
+        // 缩放比：只缩不放
+        $scale = min(1.0, $edge / max($sw, $sh));
+        $tw = max(1, (int) round($sw * $scale));
+        $th = max(1, (int) round($sh * $scale));
+
+        $dst = imagecreatetruecolor($tw, $th);
+        if (! $dst) {
+            imagedestroy($im);
+            return null;
+        }
+        // PNG 保留透明；JPEG/WebP 填白底（否则透明区会变黑）
+        if ($mime === 'image/png') {
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+            imagefilledrectangle($dst, 0, 0, $tw, $th, imagecolorallocatealpha($dst, 0, 0, 0, 127));
+        } else {
+            imagefilledrectangle($dst, 0, 0, $tw, $th, imagecolorallocate($dst, 255, 255, 255));
+        }
+        imagecopyresampled($dst, $im, 0, 0, 0, 0, $tw, $th, $sw, $sh);
+        imagedestroy($im);
+
+        $quality = self::optQuality();
+        // 输出格式：
+        //  - 调色板 PNG（多为小图标）一律存 PNG，不碰；
+        //  - 真彩色 PNG 且确实有透明像素 → 存 PNG，绝不冒「透明变黑」的险；
+        //  - 真彩色 PNG 但不透明（论坛里最常见的截图）→ 转 WebP，画质上调几档保住文字边缘；
+        //  - 其余优先 WebP，没有 imagewebp 就退 JPEG。
+        // 早先「PNG 一律存 PNG」的写法实测会翻车：纯色底截图重编码后反而更大，
+        // 被「压不动就不压」的保护挡下，等于这类图永远没优化过。
+        if ($mime === 'image/png') {
+            $outMime = (! imageistruecolor($im) || self::hasAlphaPixels($im)) ? 'image/png' : 'image/webp';
+            if ($outMime === 'image/webp' && ! function_exists('imagewebp')) {
+                $outMime = 'image/png'; // 没有 WebP 支持就老实存 PNG，别退成 JPEG（会把文字压花）
+            }
+        } elseif (function_exists('imagewebp')) {
+            $outMime = 'image/webp';
+        } else {
+            $outMime = 'image/jpeg';
+        }
+
+        $key = bin2hex(random_bytes(20)); // 与附件同规则：无扩展名，避免被当成脚本
+        $dest = self::dir() . '/' . $key;
+        $ok = false;
+        switch ($outMime) {
+            case 'image/png':
+                $ok = @imagepng($dst, $dest, 6);
+                break;
+            case 'image/webp':
+                // 截图/线稿对压缩最敏感，比照片多给几档画质，宁可大一点也不让文字发虚
+                $q = $mime === 'image/png' ? min(92, $quality + 6) : $quality;
+                $ok = @imagewebp($dst, $dest, $q);
+                break;
+            default:
+                $ok = @imagejpeg($dst, $dest, min(95, $quality + 3));
+                break;
+        }
+        imagedestroy($dst);
+
+        if (! $ok || ! is_file($dest)) {
+            if (is_file($dest)) @unlink($dest);
+            return null;
+        }
+        $optBytes = (int) @filesize($dest);
+        // 压不动就没意义（PNG 截图常见），留着只占磁盘
+        if ($optBytes <= 0 || $optBytes >= $srcBytes) {
+            @unlink($dest);
+            return null;
+        }
+        @chmod($dest, 0644);
+
+        return [
+            'key' => $key,
+            'mime' => $outMime,
+            'size' => $optBytes,
+            'width' => $tw,
+            'height' => $th,
+        ];
     }
 
     /** 当前允许的扩展名列表 */
@@ -173,10 +367,46 @@ final class Attachment
         $key = bin2hex(random_bytes(20)); // 无扩展名，彻底避免被当成脚本执行
         $dest = self::dir() . '/' . $key;
 
+        // 展示版的结果。opt_key 语义：
+        //   NULL → 还没评估过（回填的扫描条件）
+        //   ''   → 评估过、不需要（太小 / GIF / 压不动），别再算第二遍
+        //   其它 → 展示版文件名
+        $opt = null;
+        $optEvaluated = false;
+
         // 秒传去重：同 sha 直接复用已存文件
-        $existing = DB::one('SELECT storage_key FROM attachments WHERE sha256 = ?', [$sha]);
+        $existing = DB::one(
+            'SELECT id, storage_key, opt_key, opt_mime, opt_size, opt_width, opt_height
+             FROM attachments WHERE sha256 = ? ORDER BY id LIMIT 1',
+            [$sha]
+        );
         if ($existing && is_file(self::dir() . '/' . $existing['storage_key'])) {
-            $key = $existing['storage_key'];
+            $key = (string) $existing['storage_key'];
+            $existOptKey = (string) ($existing['opt_key'] ?? '');
+            if ($existOptKey !== '' && is_file(self::dir() . '/' . $existOptKey)) {
+                // 已经有人压过这张图，直接复用（相册里传同一张图的常见情况）
+                $opt = [
+                    'key' => $existOptKey,
+                    'mime' => (string) $existing['opt_mime'],
+                    'size' => (int) $existing['opt_size'],
+                    'width' => $existing['opt_width'] !== null ? (int) $existing['opt_width'] : null,
+                    'height' => $existing['opt_height'] !== null ? (int) $existing['opt_height'] : null,
+                ];
+            } elseif ($existing['opt_key'] === null && str_starts_with($canonical, 'image/')) {
+                // 升级前的存量图：顺手补一张，并把同 sha 的记录一起补上，
+                // 免得上传一张老图就重复算出好几份展示版。
+                $opt = self::makeOptimized(self::dir() . '/' . $key, $canonical);
+                $optEvaluated = true;
+                if ($opt !== null) {
+                    DB::run(
+                        'UPDATE attachments SET opt_key = ?, opt_mime = ?, opt_size = ?, opt_width = ?, opt_height = ?
+                         WHERE sha256 = ?',
+                        [$opt['key'], $opt['mime'], $opt['size'], $opt['width'], $opt['height'], $sha]
+                    );
+                } else {
+                    DB::run("UPDATE attachments SET opt_key = '' WHERE sha256 = ?", [$sha]);
+                }
+            }
         } elseif (! move_uploaded_file($file['tmp_name'], $dest)) {
             throw new \InvalidArgumentException('无法保存文件，请检查 data/ 权限');
         } else {
@@ -184,6 +414,9 @@ final class Attachment
             // 后台开启水印时，只对图片打一次（去重共用同一份文件，不会重复叠加）
             if (str_starts_with($canonical, 'image/')) {
                 \Core\Watermark::apply($dest, $canonical);
+                // 展示版从「打完水印的原图」缩，所以原图和展示版的水印一致
+                $opt = self::makeOptimized($dest, $canonical);
+                $optEvaluated = true;
             }
         }
 
@@ -197,6 +430,11 @@ final class Attachment
             'user_id' => $uid, 'post_id' => $postId, 'storage_key' => $key,
             'original_name' => $original, 'mime' => $canonical, 'size_bytes' => (int) ($file['size'] ?? 0),
             'sha256' => $sha, 'width' => $width, 'height' => $height,
+            'opt_key' => $opt !== null ? $opt['key'] : ($optEvaluated ? '' : null),
+            'opt_mime' => $opt['mime'] ?? null,
+            'opt_size' => $opt['size'] ?? null,
+            'opt_width' => $opt['width'] ?? null,
+            'opt_height' => $opt['height'] ?? null,
             'created_at' => gmdate('Y-m-d H:i:s'),
         ]);
         return ['id' => $id, 'key' => $key, 'mime' => $canonical, 'name' => $original, 'width' => $width, 'height' => $height];
@@ -219,7 +457,25 @@ final class Attachment
             http_response_code(404);
             exit('文件不存在');
         }
-        $path = self::dir() . '/' . $att['storage_key'];
+
+        // 选文件：默认给展示版（小图），&orig=1 给原图。
+        // 这里只决定「读哪个文件」，权限判断一行没动 —— 展示版和原图走的是同一套校验，
+        // 不可能出现「换成小图就绕过权限」这种事。
+        $origPath = self::dir() . '/' . $att['storage_key'];
+        $useOrig = isset($_GET['orig']) && (string) $_GET['orig'] === '1';
+        $optKey = (string) ($att['opt_key'] ?? '');
+        $optPath = $optKey !== '' ? self::dir() . '/' . $optKey : '';
+        $useOpt = ! $useOrig && $optPath !== '' && is_file($optPath);
+        // 老浏览器不认识 WebP：宁可多发原图，也不要给一张破图
+        if ($useOpt && strtolower((string) ($att['opt_mime'] ?? '')) === 'image/webp') {
+            $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+            if ($accept !== '' && ! str_contains($accept, 'image/webp')) {
+                $useOpt = false;
+            }
+        }
+        $path = $useOpt ? $optPath : $origPath;
+        $mime = $useOpt ? (string) $att['opt_mime'] : (string) $att['mime'];
+
         if (! is_file($path)) {
             http_response_code(404);
             exit('文件已丢失');
@@ -284,7 +540,6 @@ final class Attachment
         }
 
         DB::run('UPDATE attachments SET download_count = download_count + 1 WHERE id = ?', [$id]);
-        $mime = (string) $att['mime'];
         // 只回放白名单内的 MIME；其余一律按二进制流下载，避免把上传内容当页面渲染
         $known = in_array($mime, array_column(self::MAP, 0), true);
         $safeMime = $known ? $mime : 'application/octet-stream';
@@ -293,6 +548,11 @@ final class Attachment
         header('X-Content-Type-Options: nosniff');
         header('Content-Security-Policy: default-src \'none\'; img-src \'self\'; style-src \'unsafe-inline\'');
         header('Content-Disposition: ' . $disposition . '; filename="' . rawurlencode($att['original_name']) . '"');
+        // 同一张图被反复打开很常见，让浏览器本地留一天。
+        // 必须是 private：附件带权限，public 会让中间代理把内容缓存给别的访客。
+        if ($useOpt) {
+            header('Cache-Control: private, max-age=86400');
+        }
         header('Content-Length: ' . filesize($path));
         readfile($path);
         exit;
@@ -323,13 +583,19 @@ final class Attachment
         return round($bytes / 1048576, 1) . ' MB';
     }
 
-    /** 附件总览：数量、占用、孤立（未挂到帖子或帖子已删）数量 */
+    /** 附件总览：数量、占用、孤立（未挂到帖子或帖子已删）数量、展示版占用 */
     public static function stats(): array
     {
         $row = DB::one('SELECT COUNT(*) AS c, COALESCE(SUM(size_bytes),0) AS s FROM attachments') ?: ['c' => 0, 's' => 0];
         $orphan = (int) DB::scalar('SELECT COUNT(*) FROM attachments a
                                     LEFT JOIN posts p ON p.id = a.post_id
                                     WHERE a.post_id IS NULL OR p.id IS NULL OR p.deleted_at IS NOT NULL');
+        // 展示版只统计真的生成了文件的（opt_key = '' 是「评估过不需要」，不算）
+        $opt = DB::one("SELECT COUNT(*) AS c, COALESCE(SUM(opt_size),0) AS s
+                        FROM attachments WHERE opt_key IS NOT NULL AND opt_key <> ''") ?: ['c' => 0, 's' => 0];
+        // 还有多少张存量图没评估过（后台回填按钮显示用）
+        $pending = (int) DB::scalar("SELECT COUNT(*) FROM attachments
+                                     WHERE opt_key IS NULL AND mime LIKE 'image/%' AND mime <> 'image/gif'");
         $files = 0;
         foreach ((array) glob(self::dir() . '/*') as $f) {
             if (is_file($f)) $files++;
@@ -339,7 +605,108 @@ final class Attachment
             'size' => (int) $row['s'],
             'orphans' => $orphan,
             'files' => $files,
+            'opt_count' => (int) $opt['c'],
+            'opt_size' => (int) $opt['s'],
+            'opt_pending' => $pending,
         ];
+    }
+
+    /**
+     * 给存量图片补展示版，一次只跑一小批。
+     *
+     * 为什么不塞进 Migrator 自动跑：老站可能攒了几千张图，一次性解码会撞
+     * max_execution_time 甚至被主机直接杀掉。改成「点一次跑一批、显示还剩多少」，
+     * 中断了重新点就行（条件是 opt_key IS NULL，天然幂等）。
+     *
+     * @return array{done:int,skip:int,fail:int,left:int}
+     */
+    public static function optimizeExisting(int $limit = 30): array
+    {
+        $limit = max(1, min(200, $limit));
+        if (! self::optEnabled()) {
+            return ['done' => 0, 'skip' => 0, 'fail' => 0, 'left' => (int) DB::scalar(
+                "SELECT COUNT(*) FROM attachments WHERE opt_key IS NULL AND mime LIKE 'image/%' AND mime <> 'image/gif'"
+            )];
+        }
+        $rows = DB::all(
+            "SELECT id, storage_key, mime, sha256 FROM attachments
+             WHERE opt_key IS NULL AND mime LIKE 'image/%' AND mime <> 'image/gif'
+             ORDER BY id LIMIT " . $limit
+        );
+        $done = 0;
+        $skip = 0;
+        $fail = 0;
+        foreach ($rows as $r) {
+            $path = self::dir() . '/' . (string) $r['storage_key'];
+            if (! is_file($path)) {
+                $fail++;
+                continue;
+            }
+            // 同 sha 的图已经压过：直接借用那份展示版，不重复解码
+            $reuse = null;
+            $sha = (string) ($r['sha256'] ?? '');
+            if ($sha !== '') {
+                $reuse = DB::one(
+                    "SELECT opt_key, opt_mime, opt_size, opt_width, opt_height FROM attachments
+                     WHERE sha256 = ? AND opt_key IS NOT NULL AND opt_key <> '' LIMIT 1",
+                    [$sha]
+                );
+            }
+            if ($reuse) {
+                DB::run(
+                    'UPDATE attachments SET opt_key = ?, opt_mime = ?, opt_size = ?, opt_width = ?, opt_height = ? WHERE id = ?',
+                    [$reuse['opt_key'], $reuse['opt_mime'], $reuse['opt_size'], $reuse['opt_width'], $reuse['opt_height'], (int) $r['id']]
+                );
+                $done++;
+                continue;
+            }
+            $opt = self::makeOptimized($path, (string) $r['mime']);
+            if ($opt === null) {
+                // 标记成「评估过、不需要」，下次不再重复解码同一张图
+                DB::run("UPDATE attachments SET opt_key = '' WHERE id = ?", [(int) $r['id']]);
+                $skip++;
+                continue;
+            }
+            DB::run(
+                'UPDATE attachments SET opt_key = ?, opt_mime = ?, opt_size = ?, opt_width = ?, opt_height = ? WHERE id = ?',
+                [$opt['key'], $opt['mime'], $opt['size'], $opt['width'], $opt['height'], (int) $r['id']]
+            );
+            $done++;
+        }
+        $left = (int) DB::scalar(
+            "SELECT COUNT(*) FROM attachments WHERE opt_key IS NULL AND mime LIKE 'image/%' AND mime <> 'image/gif'"
+        );
+        return ['done' => $done, 'skip' => $skip, 'fail' => $fail, 'left' => $left];
+    }
+
+    /**
+     * 清除全部展示版 —— 总回退开关。
+     *
+     * 原图一个都不动，前台立刻回到「直接发原图」的老行为。
+     * 顺便把 opt_key='' 的标记也清成 NULL，让以后重新开启时能重新评估一遍。
+     *
+     * @return array{rows:int,files:int,freed:int}
+     */
+    public static function clearOptimized(): array
+    {
+        $rows = DB::all("SELECT opt_key, opt_size FROM attachments WHERE opt_key IS NOT NULL AND opt_key <> ''");
+        $seen = [];
+        $files = 0;
+        $freed = 0;
+        foreach ($rows as $r) {
+            $key = (string) $r['opt_key'];
+            if ($key === '' || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $p = self::dir() . '/' . $key;
+            if (is_file($p) && @unlink($p)) {
+                $files++;
+                $freed += (int) ($r['opt_size'] ?? 0);
+            }
+        }
+        DB::run('UPDATE attachments SET opt_key = NULL, opt_mime = NULL, opt_size = NULL, opt_width = NULL, opt_height = NULL');
+        return ['rows' => count($rows), 'files' => $files, 'freed' => $freed];
     }
 
     /**
@@ -349,7 +716,7 @@ final class Attachment
      */
     public static function cleanOrphans(): array
     {
-        $rows = DB::all('SELECT a.id, a.storage_key, a.size_bytes FROM attachments a
+        $rows = DB::all('SELECT a.id, a.storage_key, a.size_bytes, a.opt_key FROM attachments a
                          LEFT JOIN posts p ON p.id = a.post_id
                          WHERE a.post_id IS NULL OR p.id IS NULL OR p.deleted_at IS NOT NULL');
         $deletedRows = 0;
@@ -357,6 +724,7 @@ final class Attachment
         $freed = 0;
         foreach ($rows as $a) {
             $key = (string) $a['storage_key'];
+            $optKey = (string) ($a['opt_key'] ?? '');
             DB::run('DELETE FROM attachments WHERE id = ?', [$a['id']]);
             $deletedRows++;
             // 秒传去重会让多条记录共用一个 storage_key，确认无引用后再删文件
@@ -366,6 +734,16 @@ final class Attachment
                 if (is_file($path) && @unlink($path)) {
                     $deletedFiles++;
                     $freed += (int) $a['size_bytes'];
+                }
+            }
+            // 展示版同理：可能被多条记录共用，没人引用了才删
+            if ($optKey !== '') {
+                $optUsed = (int) DB::scalar('SELECT COUNT(*) FROM attachments WHERE opt_key = ?', [$optKey]);
+                if ($optUsed === 0) {
+                    $optPath = self::dir() . '/' . $optKey;
+                    if (is_file($optPath) && @unlink($optPath)) {
+                        $deletedFiles++;
+                    }
                 }
             }
         }

@@ -13,7 +13,11 @@ use Core\Util;
 <section class="panel">
   <?php foreach ($threads as $t): ?>
     <div class="search-result">
-      <a class="thread-title" href="index.php?r=thread.view&id=<?= (int)$t['id'] ?>"><?= Util::e($t['title']) ?></a>
+      <?php $tcls = trim((! empty($t['highlight']) ? 'hi-' . (string) $t['highlight'] : '')
+          . (! empty($t['title_bold']) ? ' is-bold' : '')); ?>
+      <?= \App\Forum::badgeHtml($t) ?>
+      <?php if (! empty($t['is_locked'])): ?><em class="tag tag-lock">锁定</em><?php endif ?>
+      <a class="thread-title<?= $tcls !== '' ? ' ' . Util::e($tcls) : '' ?>" href="index.php?r=thread.view&id=<?= (int)$t['id'] ?>"><?= Util::e($t['title']) ?></a>
       <div class="muted small"><?= Util::e($t['author']) ?> · <?= Util::timeAgo($t['last_post_at']) ?> · <?= (int)$t['reply_count'] ?> 回复</div>
     </div>
   <?php endforeach ?>

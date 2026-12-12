@@ -8,6 +8,9 @@ if (! defined('NUCTALK_ROOT')) {
 /** @var array $tree @var array $latest @var array $stats @var array $tags @var array $todayByForum */
 use Core\Util;
 
+// 游客有没有「查看会员主页」的权限（后台用户组可关）；关掉后版主名不挂链接。
+$canProfile = \Core\Perm::can(\Core\Auth::user(), 'user.view');
+
 /** 版块图标：取 forums.icon，缺省按 slug 猜一个 */
 $iconOf = static function (array $f): string {
     $icon = trim((string) ($f['icon'] ?? ''));
@@ -19,13 +22,15 @@ $iconOf = static function (array $f): string {
     return $map[$slug] ?? 'chat';
 };
 /** 版主名字链到用户主页；数据项形如 ['id'=>12,'username'=>'老周']。 */
-$modLinks = static function (array $mods, int $limit = 3): string {
+$modLinks = static function (array $mods, int $limit = 3) use ($canProfile): string {
     $out = [];
     foreach (array_slice($mods, 0, $limit) as $m) {
         $uid = (int) ($m['id'] ?? 0);
         if ($uid <= 0) continue;
-        $out[] = '<a class="mod-link" href="index.php?r=user.profile&id=' . $uid . '">'
-               . Util::e((string) ($m['username'] ?? '')) . '</a>';
+        $name = Util::e((string) ($m['username'] ?? ''));
+        $out[] = $canProfile
+            ? '<a class="mod-link" href="index.php?r=user.profile&id=' . $uid . '">' . $name . '</a>'
+            : '<span class="mod-link">' . $name . '</span>';
     }
     return implode('、', $out);
 };

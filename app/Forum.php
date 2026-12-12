@@ -1382,11 +1382,25 @@ final class Forum
             if (is_string($ids)) {
                 $ids = array_filter(array_map('intval', explode(',', $ids)));
             }
-            if (is_array($ids)) {
-                foreach (array_unique(array_map('intval', $ids)) as $aid) {
+            $ids = is_array($ids) ? array_map('intval', $ids) : [];
+            /*
+             * 光看表单不够：正文里直接粘贴站内图片地址（从草稿、从自己的另一帖复制，
+             * 或用 API/脚本发帖）时，表单里没有 attachment_ids，附件就永远挂在 NULL 上，
+             * 作者看得到、别人一律 404。这里把正文里出现的站内附件一并补绑。
+             * attachToPost() 只接受「本人上传的、还没挂过的、或已挂在本楼的」三条，
+             * 所以扫正文不会把别人的附件抢过来。
+             */
+            if (preg_match_all('/attachment\.download(?:&amp;|&)id=(\d{1,9})/', $content, $am)) {
+                foreach ($am[1] as $v) {
+                    $aid = (int) $v;
                     if ($aid > 0) {
-                        \App\Attachment::attachToPost($aid, $postId, (int) $user['id']);
+                        $ids[] = $aid;
                     }
+                }
+            }
+            foreach (array_unique($ids) as $aid) {
+                if ($aid > 0) {
+                    \App\Attachment::attachToPost($aid, $postId, (int) $user['id']);
                 }
             }
             if ($isFirst && ($newTitle !== null || $newTags !== null)) {

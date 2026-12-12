@@ -65,6 +65,7 @@ final class Theme
                 'description' => '',
                 'user' => false,
                 'sample' => false,
+                'beta' => false,
             ];
         }
 
@@ -104,6 +105,8 @@ final class Theme
                 // 随包附带的示范主题：后台名字后面标「示例主题」，
                 // 让站长一眼看出这是拿来参考/改的，不是官方推荐的主视觉。
                 'sample' => ! empty($meta['sample']),
+                // 还在打磨、行为可能变的主题：后台标「测试版」，优先于「示例主题」显示。
+                'beta' => ! empty($meta['beta']),
             ];
         }
         return $out;

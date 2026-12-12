@@ -9,6 +9,8 @@ if (! defined('NUCTALK_ROOT')) {
 use Core\Util;
 use Core\Perm;
 $me = \Core\Auth::user();
+// 游客是否允许点开会员主页（后台「用户组 → 查看用户主页」）；关掉后作者名不再出链接。
+$canProfile = Perm::can($me, 'user.view');
 ?>
 <div class="crumb">
   <a href="index.php">首页</a><span class="sp">»</span><span><?= Util::e($forum['name']) ?></span>
@@ -28,8 +30,10 @@ $me = \Core\Auth::user();
             foreach ($mods as $m) {
               $uid = (int) ($m['id'] ?? 0);
               if ($uid <= 0) continue;
-              $links[] = '<a class="mod-link" href="index.php?r=user.profile&id=' . $uid . '">'
-                       . Util::e((string) ($m['username'] ?? '')) . '</a>';
+              $name = Util::e((string) ($m['username'] ?? ''));
+              $links[] = $canProfile
+                  ? '<a class="mod-link" href="index.php?r=user.profile&id=' . $uid . '">' . $name . '</a>'
+                  : '<span class="mod-link">' . $name . '</span>';
             }
             echo implode('、', $links);
           ?></span>
@@ -88,11 +92,24 @@ $me = \Core\Auth::user();
     <div class="tlist-head">
       <span>标题</span><span class="au">作者</span><span class="n">回复</span><span class="n">浏览</span><span>最后回复</span>
     </div>
+    <?php $splitDone = false; $shownPin = false; ?>
     <?php foreach ($threads as $t): ?>
+      <?php
+      // 置顶主题与普通主题之间插一条分隔，免得一串置顶之后直接接普通帖、看着像同一类东西。
+      // 只在「本页出现过置顶」且「后面还有普通帖」时插一次；整页都是普通帖则不插。
+      $pinScope = (string) ($t['pin_scope'] ?? ((int) ($t['is_pinned'] ?? 0) === 1 ? 'forum' : 'none'));
+      if ($pinScope !== 'none') {
+          $shownPin = true;
+      } elseif ($shownPin && ! $splitDone) {
+          $splitDone = true;
+          ?>
+          <div class="tlist-split"><span>以下为普通主题 · 按<?= Util::e($sortDefs[$sortCur] ?? '最后回复') ?>排序</span></div>
+          <?php
+      }
+      ?>
       <div class="tlist-row">
         <span class="tt">
           <?= \App\Forum::badgeHtml($t) ?>
-          <?php $pinScope = (string) ($t['pin_scope'] ?? ($t['is_pinned'] ? 'forum' : 'none')); ?>
           <?php if ($pinScope !== 'none'): ?>
             <em class="tag <?= \App\Forum::pinClass($pinScope) ?>"><?= Util::e(\App\Forum::pinLabel($pinScope)) ?></em>
           <?php endif ?>
@@ -104,8 +121,12 @@ $me = \Core\Auth::user();
             echo $tcls !== '' ? ' class="' . Util::e($tcls) . '"' : '';
           ?>><?= Util::e($t['title']) ?></a>
         </span>
+        <?php if ($canProfile): ?>
         <a class="au" href="index.php?r=user.profile&id=<?= (int) ($t['user_id'] ?? 0) ?>"
            title="查看 <?= Util::e($t['author']) ?> 的个人主页"><?= Util::e($t['author']) ?></a>
+        <?php else: ?>
+        <span class="au"><?= Util::e($t['author']) ?></span>
+        <?php endif ?>
         <span class="n"><?= (int) $t['reply_count'] ?></span>
         <span class="n"><?= (int) $t['view_count'] ?></span>
         <span class="tm"><?= Util::timeAgo($t['last_post_at']) ?></span>

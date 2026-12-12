@@ -53,6 +53,12 @@ $modeOn = ($env['维护模式'] ?? '关闭') === '开启中';
     <table class="data-table">
       <?php foreach ($counts as $k => $v): ?><tr><th><?= Util::e($k) ?></th><td><?= (int) $v ?></td></tr><?php endforeach ?>
       <tr><th>附件</th><td><?= (int) $att['count'] ?> 个 · <?= Util::e(\App\Attachment::formatSize((int) $att['size'])) ?></td></tr>
+      <tr><th>图片展示版</th><td>
+        <?= (int) ($att['opt_count'] ?? 0) ?> 个 · <?= Util::e(\App\Attachment::formatSize((int) ($att['opt_size'] ?? 0))) ?>
+        <?php if ((int) ($att['opt_pending'] ?? 0) > 0): ?>
+          <span class="muted small">（另有 <?= (int) $att['opt_pending'] ?> 张待生成）</span>
+        <?php endif ?>
+      </td></tr>
       <tr><th>孤立附件</th><td><?= (int) $att['orphans'] ?> 个</td></tr>
     </table>
   </section>
@@ -107,6 +113,22 @@ $modeOn = ($env['维护模式'] ?? '关闭') === '开启中';
       <?= Util::csrfField() ?><input type="hidden" name="task" value="cleanup">
       <button class="btn btn-sm" type="submit">清理过期数据</button>
       <span class="muted small">7 天前草稿、过期令牌、30 天前会话</span>
+    </form>
+    <form method="post" action="index.php?r=admin.maintenance">
+      <?= Util::csrfField() ?><input type="hidden" name="task" value="optimize_batch">
+      <button class="btn btn-sm" type="submit">优化下一批图片</button>
+      <span class="muted small">
+        <?php if ((int) ($att['opt_pending'] ?? 0) > 0): ?>
+          还剩 <?= (int) $att['opt_pending'] ?> 张待生成，每次约 30 张，可连续点
+        <?php else: ?>
+          历史图片都已生成展示版
+        <?php endif ?>
+      </span>
+    </form>
+    <form method="post" action="index.php?r=admin.maintenance" onsubmit="return confirm('将删除所有图片展示版（原图不受影响），前台改回使用原图。确认执行？')">
+      <?= Util::csrfField() ?><input type="hidden" name="task" value="optimize_clear">
+      <button class="btn btn-sm" type="submit">清除全部展示版</button>
+      <span class="muted small">回退开关：原图不动，当前占用 <?= Util::e(\App\Attachment::formatSize((int) ($att['opt_size'] ?? 0))) ?></span>
     </form>
   </div>
 </section>

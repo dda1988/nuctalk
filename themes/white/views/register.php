@@ -11,10 +11,9 @@ if (! defined('NUCTALK_ROOT')) {
       <span class="mark">叙</span>
       <h1>注册</h1>
     </div>
-    <p class="auth-sub">
-      创建账号后进入<b>实习会员</b>组，可浏览与回帖；转正后拥有完整权限。
-      <?php if (! empty($needVerify)): ?>本站开启了邮箱验证，注册后请到邮箱点确认链接。<?php endif ?>
-    </p>
+    <?php if (! empty($needVerify)): ?>
+      <p class="auth-sub">本站开启了邮箱验证，注册后请到邮箱点确认链接。</p>
+    <?php endif ?>
 
     <?php if (! empty($error)): ?>
       <div class="form-error"><span class="ico">!</span><span><?= Util::e($error) ?></span></div>

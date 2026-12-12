@@ -478,6 +478,18 @@ switch ($route) {
                                 WHERE u.id = ?', [$id]);
         if (! $profileUser) Util::abort(404, '用户不存在');
         $isSelf = $me && (int) $me['id'] === $id;
+
+        // 「用户组 → 查看用户主页」关掉后，这一组的人不能再翻别人主页。
+        // 这个开关以前只出现在后台权限矩阵里、前台没人读，等于勾了不生效；
+        // 现在统一在这里把关：游客未登录 → 先去登录；已登录但组里没这权限 → 404
+        // （与 Perm::require 一致，不暴露「这个用户存在」）。看自己不受限制。
+        if (! $isSelf && ! Perm::can($me, 'user.view')) {
+            if (! $me) {
+                Util::flash('登录后才能查看会员主页', 'warn');
+                Util::redirect('index.php?r=user.login');
+            }
+            Util::abort(404, '页面不存在');
+        }
         // 收藏和签名、联系方式一样是「可公开但默认不公开」：作者在账号设置里勾了才对外露出。
         $showFav = $isSelf || (int) ($profileUser['show_favorites'] ?? 0) === 1;
 

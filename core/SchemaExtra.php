@@ -106,7 +106,12 @@ final class SchemaExtra
                 width INTEGER DEFAULT NULL,
                 height INTEGER DEFAULT NULL,
                 download_count {$int} NOT NULL DEFAULT 0,
-                created_at {$ts} NOT NULL
+                created_at {$ts} NOT NULL,
+                opt_key VARCHAR(128) DEFAULT NULL,
+                opt_mime VARCHAR(128) DEFAULT NULL,
+                opt_size {$int} DEFAULT NULL,
+                opt_width INTEGER DEFAULT NULL,
+                opt_height INTEGER DEFAULT NULL
             ){$engine}",
 
             "CREATE TABLE IF NOT EXISTS {$T('tags')} (

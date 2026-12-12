@@ -7,6 +7,12 @@ if (! defined('NUCTALK_ROOT')) {
 
 /** @var array $threads @var string $pg @var string $mode @var string $title */
 use Core\Util;
+use Core\Perm;
+$me = \Core\Auth::user();
+// 游客能不能点开会员主页（后台「用户组 → 查看用户主页」）：关掉后作者名退成纯文字。
+$canProfile = Perm::can($me, 'user.view');
+// 「热门帖」阈值：回复数到了就在列表里标出来，和帖子顶部的类型图标用同一组设置。
+$hotReplies = max(1, (int) \Core\Schema::setting('thread.hot_replies', '20'));
 ?>
 <div class="crumb"><a href="index.php">首页</a><span class="sp">»</span><span><?= Util::e($title) ?></span></div>
 
@@ -18,19 +24,40 @@ use Core\Util;
 
 <section class="panel">
   <div class="tlist">
-    <div class="tlist-head tlist-6">
-      <span>标题</span><span>版块</span><span>作者</span><span class="n">回复</span><span class="n">浏览</span><span>时间</span>
+    <div class="tlist-head">
+      <span>标题</span><span class="au">版块</span><span class="au">作者</span><span class="n">回复</span><span class="n">浏览</span><span>时间</span>
     </div>
     <?php foreach ($threads as $t): ?>
-      <div class="tlist-row tlist-6">
+      <?php
+      // 置顶范围沿用版块列表那套判定：老库只有 is_pinned，按「本版置顶」解释。
+      $pinScope = (string) ($t['pin_scope'] ?? ((int) ($t['is_pinned'] ?? 0) === 1 ? 'forum' : 'none'));
+      $isHot = (int) ($t['reply_count'] ?? 0) >= $hotReplies;
+      ?>
+      <div class="tlist-row">
         <span class="tt">
           <?= \App\Forum::badgeHtml($t) ?>
+          <?php if ($pinScope !== 'none'): ?>
+            <em class="tag <?= \App\Forum::pinClass($pinScope) ?>"><?= Util::e(\App\Forum::pinLabel($pinScope)) ?></em>
+          <?php endif ?>
+          <?php if (! empty($t['is_locked'])): ?><em class="tag tag-lock">锁定</em><?php endif ?>
           <?= \Core\Hook::apply('thread.badges', '', ['thread' => $t]) ?>
-          <a href="index.php?r=thread.view&id=<?= (int) $t['id'] ?>"><?= Util::e($t['title']) ?></a>
+          <a href="index.php?r=thread.view&id=<?= (int) $t['id'] ?>"<?php
+            // 加亮（红/蓝/绿/橙）与加粗是版主在帖内设的，列表里必须跟着显示，
+            // 否则「加亮」只在点进帖子后才看得到，排版等于白做。
+            $tcls = trim((! empty($t['highlight']) ? 'hi-' . (string) $t['highlight'] : '')
+                . (! empty($t['title_bold']) ? ' is-bold' : ''));
+            echo $tcls !== '' ? ' class="' . Util::e($tcls) . '"' : '';
+          ?>><?= Util::e($t['title']) ?></a>
         </span>
-        <span class="au"><?= Util::e($t['forum_name'] ?? '') ?></span>
-        <span class="au"><?= Util::e($t['author'] ?? '') ?></span>
-        <span class="n"><?= (int) $t['reply_count'] ?></span>
+        <a class="au" href="index.php?r=forum.view&id=<?= (int) $t['forum_id'] ?>"
+           title="进入版块：<?= Util::e($t['forum_name'] ?? '') ?>"><?= Util::e($t['forum_name'] ?? '') ?></a>
+        <?php if ($canProfile): ?>
+        <a class="au" href="index.php?r=user.profile&id=<?= (int) $t['user_id'] ?>"
+           title="查看 <?= Util::e($t['author']) ?> 的个人主页"><?= Util::e($t['author']) ?></a>
+        <?php else: ?>
+        <span class="au"><?= Util::e($t['author']) ?></span>
+        <?php endif ?>
+        <span class="n<?= $isHot ? ' n-hot' : '' ?>"><b><?= (int) $t['reply_count'] ?></b></span>
         <span class="n"><?= (int) $t['view_count'] ?></span>
         <span class="tm"><?= Util::timeAgo($t['last_post_at']) ?></span>
       </div>

@@ -380,12 +380,92 @@ final class Markdown
         // 表情短码替换（跳过 pre/code）
         $html = Emoji::render($html);
 
+        // 站内附件图片补 width/height：浏览器一拿到标签就按比例留好位置，
+        // 图片加载完不会把下面的内容顶下去（CLS）。纯属性实现，不依赖 JS 或额外 CSS。
+        $html = self::fillAttachmentSizes($html);
+
         // 插件过滤钩子：允许插件对最终 HTML 做加工（示例插件演示）
         if (\Core\Hook::has('content.render')) {
             $html = \Core\Hook::apply('content.render', $html);
         }
 
         return trim($html);
+    }
+
+    /**
+     * 给正文里引用站内附件的 <img> 补上宽高。
+     *
+     * 一帖里的图先批量查一次（不是每张图一次），避免 N+1。
+     * 优先用展示版尺寸——因前台默认发的就是展示版，用原图尺寸会让占位比例和实际图不符。
+     * 查不到（临时附件、非图片、表格还没建）就原样返回，不影响渲染。
+     */
+    private static function fillAttachmentSizes(string $html): string
+    {
+        if (! str_contains($html, 'attachment.download')) {
+            return $html;
+        }
+        if (! preg_match_all('/attachment\.download(?:&amp;|&)id=(\d{1,9})/', $html, $m)) {
+            return $html;
+        }
+        $ids = [];
+        foreach ($m[1] as $v) {
+            $id = (int) $v;
+            if ($id > 0) {
+                $ids[$id] = true;
+            }
+        }
+        if ($ids === []) {
+            return $html;
+        }
+        // 限制一次 IN 的规模：正常帖子远达不到，超长帖子也不至于把 SQL 撑爆
+        $ids = array_slice(array_keys($ids), 0, 80);
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        try {
+            $rows = DB::all(
+                "SELECT id, mime, width, height, opt_width, opt_height FROM attachments WHERE id IN ($ph)",
+                $ids
+            );
+        } catch (\Throwable $e) {
+            return $html;
+        }
+        $size = [];
+        foreach ($rows as $r) {
+            if (! str_starts_with((string) ($r['mime'] ?? ''), 'image/')) {
+                continue;
+            }
+            $w = (int) ($r['opt_width'] ?? 0) ?: (int) ($r['width'] ?? 0);
+            $h = (int) ($r['opt_height'] ?? 0) ?: (int) ($r['height'] ?? 0);
+            if ($w > 0 && $h > 0) {
+                $size[(int) $r['id']] = [$w, $h];
+            }
+        }
+        if ($size === []) {
+            return $html;
+        }
+
+        return preg_replace_callback('/<img\b[^>]*>/i', function ($m) use ($size) {
+            $tag = $m[0];
+            if (! preg_match('/attachment\.download(?:&amp;|&)id=(\d{1,9})/', $tag, $im)) {
+                return $tag;
+            }
+            $hit = $size[(int) $im[1]] ?? null;
+            if ($hit === null) {
+                return $tag;
+            }
+            // 用户已经用 {width=60} 指定过宽度就不插手，尊重正文的排版意图
+            if (preg_match('/\bwidth\s*=/i', $tag)) {
+                return $tag;
+            }
+            $closing = '>';
+            $body = $tag;
+            if (str_ends_with($body, '/>')) {
+                $closing = ' />';
+                $body = substr($body, 0, -2);
+            } else {
+                $body = substr($body, 0, -1);
+            }
+            return $body . ' width="' . $hit[0] . '" height="' . $hit[1] . '"' . $closing;
+        }, $html) ?? $html;
     }
 
     /** 表格行必须以竖线收头，避免把正文里的「A | B」误判成表格 */
