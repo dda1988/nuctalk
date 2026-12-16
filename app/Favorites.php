@@ -77,7 +77,8 @@ final class Favorites
         }
         return DB::all(
             'SELECT f.created_at AS fav_at, t.id, t.title, t.reply_count, t.view_count, t.last_post_at,
-                    u.username AS author, fo.name AS forum_name, fo.id AS forum_id
+                    CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS author,
+                    fo.name AS forum_name, fo.id AS forum_id
              FROM favorites f
              JOIN threads t ON t.id = f.thread_id AND t.deleted_at IS NULL
              JOIN users u ON u.id = t.user_id

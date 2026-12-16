@@ -87,9 +87,17 @@ function routeDiscover(string $mode, ?array $me, View $view): void
     }
     $total = (int) DB::scalar("SELECT COUNT(*) FROM threads t WHERE $where", $params);
     [$pg, $off, $lim] = array_values(Util::paginate($total, 20));
-    $threads = DB::all("SELECT t.*, u.username AS author, f.name AS forum_name,
+    $threads = DB::all("SELECT t.*,
+                               CASE WHEN u.status = 'deleted' THEN '已注销用户' ELSE u.username END AS author,
+                               u.avatar AS author_avatar, f.name AS forum_name,
+                               CASE WHEN lu.status = 'deleted' THEN '已注销用户' ELSE lu.username END AS last_user,
+                               COALESCE(lp.is_first, 1) AS last_is_first,
                                (SELECT COUNT(*) FROM polls pl WHERE pl.thread_id = t.id) AS has_poll
-                        FROM threads t JOIN users u ON u.id = t.user_id JOIN forums f ON f.id = t.forum_id
+                        FROM threads t
+                        JOIN users u ON u.id = t.user_id
+                        JOIN forums f ON f.id = t.forum_id
+                        LEFT JOIN posts lp ON lp.id = t.last_post_id AND lp.deleted_at IS NULL
+                        LEFT JOIN users lu ON lu.id = COALESCE(lp.user_id, t.user_id)
                         WHERE $where ORDER BY $order LIMIT " . (int) $lim . ' OFFSET ' . (int) $off, $params);
     $view->page('discover', compact('threads', 'pg', 'mode', 'title'), $title);
 }
@@ -276,7 +284,9 @@ function routeRss(): void
         $where .= ' AND t.forum_id NOT IN (' . implode(',', array_fill(0, count($hidden), '?')) . ')';
         $params = array_merge($params, $hidden);
     }
-    $rows = DB::all('SELECT t.id, t.title, t.created_at, u.username, p.content_md
+    $rows = DB::all('SELECT t.id, t.title, t.created_at,
+                            CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS username,
+                            p.content_md
                      FROM threads t JOIN users u ON u.id=t.user_id
                      JOIN posts p ON p.thread_id=t.id AND p.is_first=1
                      WHERE ' . $where . '
@@ -507,7 +517,10 @@ function routeMessageView(?array $me, View $view): void
         $peer = $conv['peer'];
     } else {
         $toId = (int) Util::get('to', 0);
-        $peer = $toId > 0 ? DB::one('SELECT id, username, avatar, role FROM users WHERE id = ?', [$toId]) : null;
+        $peer = $toId > 0 ? DB::one('SELECT id,
+                                            CASE WHEN status = \'deleted\' THEN \'已注销用户\' ELSE username END AS username,
+                                            avatar, role
+                                     FROM users WHERE id = ?', [$toId]) : null;
         if (! $peer) Util::abort(404, '收信人不存在');
         if ((int) $peer['id'] === $uid) Util::abort(404, '不能给自己发私信');
         $conv = null;

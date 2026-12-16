@@ -40,7 +40,9 @@ final class Message
         $rows = DB::all(
             'SELECT c.id, c.last_at, c.user_low, c.user_high,
                     m.body_md, m.sender_id, m.created_at AS msg_at,
-                    u.id AS peer_id, u.username AS peer_name, u.avatar AS peer_avatar
+                    u.id AS peer_id,
+                    CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS peer_name,
+                    u.avatar AS peer_avatar
              FROM conversations c
              JOIN messages m ON m.id = c.last_message_id
              JOIN users u ON u.id = CASE WHEN c.user_low = ? THEN c.user_high ELSE c.user_low END
@@ -81,7 +83,10 @@ final class Message
         if (! $conv) return null;
         if ((int) $conv['user_low'] !== $uid && (int) $conv['user_high'] !== $uid) return null;
         $peerId = (int) $conv['user_low'] === $uid ? (int) $conv['user_high'] : (int) $conv['user_low'];
-        $conv['peer'] = DB::one('SELECT id, username, avatar, role FROM users WHERE id = ?', [$peerId]);
+        $conv['peer'] = DB::one('SELECT id,
+                                        CASE WHEN status = \'deleted\' THEN \'已注销用户\' ELSE username END AS username,
+                                        avatar, role
+                                 FROM users WHERE id = ?', [$peerId]);
         return $conv;
     }
 
@@ -89,7 +94,9 @@ final class Message
     public static function messages(int $convId, int $limit = 100): array
     {
         return DB::all(
-            'SELECT m.*, u.username AS sender, u.avatar AS sender_avatar
+            'SELECT m.*,
+                    CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS sender,
+                    u.avatar AS sender_avatar
              FROM messages m JOIN users u ON u.id = m.sender_id
              WHERE m.conversation_id = ?
              ORDER BY m.id ASC

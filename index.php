@@ -32,6 +32,24 @@ if ($__reqPath !== '' && $__reqPath !== '/index.php') {
     Util::abort(404, '页面不存在');
 }
 
+// ---------- 一键恢复：提前分流（必须在 DB 初始化 / Migrator / 会话之前） ----------
+// 恢复途中数据库可能正被「半导入」（表被删了还没建回来），正常入口先跑的
+// Migrator::run() / Auth 会话读写 / 插件启动都会在坏库上报 500，还会把恢复步骤卡死；
+// 所以 admin.maintenance 的恢复请求与 data/restore.lock 存在时的请求在这里直接交给
+// App\Restore（它自己按需连库、用 HttpOnly 恢复令牌认证，不依赖换库前的会话）。
+if (\App\Restore::isEarlyRequest()) {
+    \App\Restore::earlyHandle();
+    exit;
+}
+// 恢复进行中（锁文件不依赖数据库，换库那一刻数据库里的维护开关会跟着变，不能只靠它）：
+// 普通前台页面统一 503 维护页；登录/退出入口保持可用，恢复页本身已在上面的提前分流里。
+if (\App\Restore::locked() && ! in_array((string) ($_GET['r'] ?? 'home'), ['user.login', 'user.logout'], true)) {
+    http_response_code(503);
+    header('Retry-After: 60');
+    require NUCTALK_VIEWS . '/maintenance.php';
+    exit;
+}
+
 // 顺序有讲究：先连库、补完结构，再开会话。
 // 0.15.5 起会话数据存在 sessions 表里（宿主机清理会话文件不再把登录状态带走），
 // 所以必须等 data 列补齐后才能 session_start。
@@ -93,16 +111,33 @@ if ($me && (int) ($me['must_change_pw'] ?? 0) === 1 && ! in_array($route, $pwFor
 switch ($route) {
     case 'home':
         $tree = \App\Forum::forumTree($me ?: ['role' => 'guest']);
-        $latest = [];
-        foreach (DB::all('SELECT t.*, u.username AS author, f.name AS forum_name
-                          FROM threads t JOIN users u ON u.id=t.user_id JOIN forums f ON f.id=t.forum_id
-                          WHERE t.deleted_at IS NULL AND t.status=? ORDER BY t.last_post_at DESC LIMIT 10', ['published']) as $row) {
-            // 被本版「禁止访问用户组」挡住的版块，标题也不出现在「最新」里
-            if (\App\Forum::blocked($me, (int) $row['forum_id'])) {
-                continue;
-            }
-            $latest[] = $row;
+        // 首页信息流：20 条一页（1.2.3 起，之前写死 10 条且不能翻页）。
+        // 权限过滤放到 SQL 里，而不是「查出来再跳过」——后者会让分页条的
+        // 总条数与实际能看到的行数对不上，翻到第 2 页可能只剩两三行。
+        $feedWhere = 't.deleted_at IS NULL AND t.status = ?';
+        $feedParams = ['published'];
+        $hiddenForums = \App\Forum::hiddenFor($me);
+        if ($hiddenForums) {
+            $feedWhere .= ' AND t.forum_id NOT IN (' . implode(',', array_fill(0, count($hiddenForums), '?')) . ')';
+            $feedParams = array_merge($feedParams, $hiddenForums);
         }
+        $feedTotal = (int) DB::scalar("SELECT COUNT(*) FROM threads t WHERE $feedWhere", $feedParams);
+        [$pg, $off, $lim] = array_values(Util::paginate($feedTotal, 20));
+        // last_user：最后一条可见楼层的作者；没有回复（或楼层已删）时退回主题作者，
+        // 与论坛列表「最后发表」同一个口径。
+        $latest = DB::all('SELECT t.*,
+                                  CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS author,
+                                  u.avatar AS author_avatar, f.name AS forum_name,
+                                  CASE WHEN lu.status = \'deleted\' THEN \'已注销用户\' ELSE lu.username END AS last_user,
+                                  COALESCE(lp.is_first, 1) AS last_is_first
+                           FROM threads t
+                           JOIN users u ON u.id = t.user_id
+                           JOIN forums f ON f.id = t.forum_id
+                           LEFT JOIN posts lp ON lp.id = t.last_post_id AND lp.deleted_at IS NULL
+                           LEFT JOIN users lu ON lu.id = COALESCE(lp.user_id, t.user_id)
+                           WHERE ' . $feedWhere . '
+                           ORDER BY t.last_post_at DESC
+                           LIMIT ' . (int) $lim . ' OFFSET ' . (int) $off, $feedParams);
         // 「今日」按站点本地零点算：库里的时间是 UTC，直接 gmdate 零点会让北京时间的
         // 统计在早上 8 点才翻篇（前一天 8 点到今天 8 点算作「今天」）。
         $todayStart = \Core\Util::todayStartUtc();
@@ -118,7 +153,7 @@ switch ($route) {
         }
         $tags = array_values(array_filter(\App\Feature::allTags(12), fn ($t) => (int) $t['use_count'] > 0));
         $tags = array_slice($tags, 0, 8);
-        $view->page('home', compact('tree', 'latest', 'stats', 'tags', 'todayByForum'), '首页');
+        $view->page('home', compact('tree', 'latest', 'stats', 'tags', 'todayByForum', 'pg', 'feedTotal'), '首页');
         break;
 
     case 'forum.view':
@@ -161,6 +196,21 @@ switch ($route) {
         }
         [$pg, $off, $lim] = array_values(Util::paginate(\App\Forum::postCount($id, $pendingThread), 10));
         $posts = \App\Forum::posts($id, $off, $lim, $pendingThread);
+        // 回复可见：隐藏段（[hide]…[/hide]）只有楼主、版主、管理员和「已经回复过的人」能看到，
+        // 其他人这里就整段换成提示框 —— 未解锁者的响应里根本没有隐藏正文，不是靠 CSS 遮。
+        // 判断放在这一层而不是模板里：主题模板有两份（themes/white 覆盖核心 views），
+        // 判断放模板就得同步改两处，漏一处就是白送。
+        // content_html_raw 留着给模板判断「这张附件图有没有在正文里出现过」——
+        // 用处理过的 HTML 判断的话，隐藏段里的图会被当成「未引用的附件」列到正文外，
+        // 等于把图本身露出去。
+        $hideVisible = \App\Hide::canSee($thread, $me);
+        $hideLoggedIn = $me !== null;
+        foreach ($posts as &$hp) {
+            $rawHtml = (string) ($hp['content_html'] ?? '');
+            $hp['content_html_raw'] = $rawHtml;
+            $hp['content_html'] = \App\Hide::gate($rawHtml, $hideVisible, $hideLoggedIn);
+        }
+        unset($hp);
         $tags = \App\Feature::threadTags($id);
         $poll = \App\Feature::poll($id);
         $subscription = $me ? \App\Feature::subscription((int) $me['id'], $id) : null;
@@ -183,7 +233,8 @@ switch ($route) {
         $attachments = $postIds ? DB::all('SELECT id, post_id, original_name, mime, size_bytes FROM attachments WHERE post_id IN (' . implode(',', array_fill(0, count($postIds), '?')) . ')', $postIds) : [];
         // 版务操作记录：主题级 + 本主题下所有楼层级的，最近 20 条
         $modLogs = DB::all(
-            'SELECT m.action, m.reason, m.created_at, m.target_type, m.target_id, u.username, p.floor
+            'SELECT m.action, m.reason, m.created_at, m.target_type, m.target_id,
+                    CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS username, p.floor
              FROM moderation_actions m
              LEFT JOIN users u ON u.id = m.moderator_id
              LEFT JOIN posts p ON p.id = m.target_id AND m.target_type = ?
@@ -218,6 +269,12 @@ switch ($route) {
         $forumId = (int) Util::get('forum_id', 0);
         $forum = \App\Forum::forum($forumId);
         if (! $forum || $forum['type'] !== 'forum') Util::abort(404, '版块不存在');
+        // 关闭的版块：给一句人话再退回去。放到 Perm::require 之前是因为
+        // require 失败统一 404，会员会以为链接坏了，其实是站长把版关了。
+        if (\App\Forum::isClosed($forumId) && ! \App\Forum::bypassClosed($me)) {
+            Util::flash('该版块已关闭，暂时不能发新主题', 'warn');
+            Util::redirect('index.php?r=forum.view&id=' . $forumId);
+        }
         Perm::require($me, 'thread.create', $forumId);
         $error ??= null;
         $form = [];
@@ -269,6 +326,11 @@ switch ($route) {
         $threadId = (int) Util::get('thread_id', (int) Util::post('thread_id', 0));
         $thread = \App\Forum::thread($threadId);
         if (! $thread) Util::abort(404, '主题不存在');
+        // 同 thread.create：关版要回一句明确的话，不要变成 404
+        if (\App\Forum::isClosed((int) $thread['forum_id']) && ! \App\Forum::bypassClosed($me)) {
+            Util::flash('该版块已关闭，暂时不能回复', 'warn');
+            Util::redirect('index.php?r=thread.view&id=' . $threadId);
+        }
         Perm::require($me, 'thread.reply', (int) $thread['forum_id']);
         $error ??= null;
         $form = [];
@@ -477,6 +539,8 @@ switch ($route) {
                                 FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
                                 WHERE u.id = ?', [$id]);
         if (! $profileUser) Util::abort(404, '用户不存在');
+        // 已注销账号：公开主页标题/页面标题统一显示「已注销用户」，资料与历史内容保留
+        $profileUser['username'] = \App\User::shownName((string) $profileUser['username'], (string) ($profileUser['status'] ?? ''));
         $isSelf = $me && (int) $me['id'] === $id;
 
         // 「用户组 → 查看用户主页」关掉后，这一组的人不能再翻别人主页。

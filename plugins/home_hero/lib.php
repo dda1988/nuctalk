@@ -138,7 +138,8 @@ function hero_threads(string $mode, int $limit, ?array $me): array
 {
     $limit = max(1, min(10, $limit));
     $hidden = \App\Forum::hiddenFor($me);
-    $sql = 'SELECT t.id, t.title, t.reply_count, t.view_count, t.last_post_at, u.username AS author
+    $sql = 'SELECT t.id, t.title, t.reply_count, t.view_count, t.last_post_at,
+                   CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS author
             FROM threads t JOIN users u ON u.id = t.user_id
             WHERE t.deleted_at IS NULL AND t.status = ?';
     $args = ['published'];

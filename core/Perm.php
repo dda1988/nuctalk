@@ -56,7 +56,7 @@ final class Perm
         ][$role ?? ''] ?? '会员';
     }
 
-    /** 33 个权限键 => [分组, 说明, 最低档] */
+    /** 34 个权限键 => [分组, 说明, 最低档] */
     public const REGISTRY = [
         'forum.view' => ['forum', '查看版块', 'guest'],
         'forum.post' => ['forum', '发帖总开关', 'member'],
@@ -88,6 +88,9 @@ final class Perm
         'admin.settings' => ['admin', '站点设置', 'admin'],
         'admin.audit' => ['admin', '审计日志', 'admin'],
         'admin.maintenance' => ['admin', '维护工具', 'admin'],
+        // 1.2.3：一键恢复备份（高危）。默认仅创始人有；管理员要做得由创始人显式授予。
+        // 单列一个权限而不是跟着 admin.maintenance，是为了不让普通管理员误触整站回退。
+        'system.restore' => ['admin', '恢复备份（整站回退，高危）', 'founder'],
     ];
 
     public const GROUPS = [
@@ -122,6 +125,16 @@ final class Perm
         // 版块级「禁止访问用户组」：一旦命中，这个版块的所有权限都不给。
         // 管理员/创始人与本版版主由 App\Forum::blocked() 内部豁免。
         if ($forumId !== null && \App\Forum::blocked($user, $forumId)) {
+            return false;
+        }
+
+        // 版块「关闭」：能看，不能写。这是站点级硬状态，优先于下面所有版块级配置
+        // （站长显式 allow 的版本也不该把关闭的版块重新打开）。
+        // 管理员/创始人豁免 —— 关版是为了停会员，不是锁住建站的人。
+        if ($forumId !== null
+            && in_array($key, ['forum.post', 'thread.create', 'thread.reply'], true)
+            && \App\Forum::isClosed($forumId)
+            && ! \App\Forum::bypassClosed($user)) {
             return false;
         }
 

@@ -133,7 +133,13 @@ foreach ($tree as $c) {
         <div class="flast last">
           <?php if (! empty($f['last_title'])): ?>
             <b><a href="index.php?r=thread.view&id=<?= (int) $f['last_thread_id'] ?>"><?= Util::e($f['last_title']) ?></a></b>
-            <span class="tm"><?= Util::timeAgo($f['last_post_at']) ?> · <?= Util::e($f['last_user'] ?? '') ?></span>
+            <?php
+            // 这里显示的是「最后回复的人」：有回复就是回复者，没有回复才退回主题作者。
+            // 两者外观一样，靠 title 说清楚，免得把作者误当成回复人。
+            $lastWho = trim((string) ($f['last_user'] ?? ''));
+            $lastIsAuthor = (int) ($f['last_is_first'] ?? 1) === 1;
+            ?>
+            <span class="tm"<?php if ($lastWho !== ''): ?> title="<?= Util::e(($lastIsAuthor ? '主题作者：' : '最后回复：') . $lastWho) ?>"<?php endif ?>><?= Util::timeAgo($f['last_post_at']) ?><?php if ($lastWho !== ''): ?> · <?= Util::e($lastWho) ?><?php endif ?></span>
           <?php else: ?>
             <span class="tm">暂无主题</span>
           <?php endif ?>

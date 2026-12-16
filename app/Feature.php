@@ -87,7 +87,8 @@ final class Feature
         $params[] = $offset;
         return DB::all('SELECT t.id, t.title, t.reply_count, t.view_count, t.last_post_at,
                                t.user_id, t.forum_id, t.is_pinned, t.pin_scope, t.is_locked,
-                               t.is_featured, t.highlight, t.title_bold, u.username AS author
+                               t.is_featured, t.highlight, t.title_bold,
+                               CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS author
                         FROM threads t JOIN tag_thread tt ON tt.thread_id = t.id
                         JOIN users u ON u.id = t.user_id
                         WHERE ' . $where . '

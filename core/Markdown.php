@@ -18,9 +18,22 @@ if (! defined('NUCTALK_ROOT')) {
  */
 final class Markdown
 {
-    public const VERSION = 1;
+    public const VERSION = 2;
 
-    public static function render(string $md): string
+    /**
+     * 隐藏段哨兵编号。每次渲染递增，保证同一篇正文里嵌套的 [hide] 也能精确配对：
+     * 闸门（App\Hide）靠 <!--HB3-->…<!--HE3--> 定位一段，编号撞了就会切错。
+     * 只在「渲染时」有意义，content_html 存的是同一份编号，不影响跨请求。
+     */
+    private static int $hideSeq = 0;
+
+    /**
+     * 把 Markdown 渲染成 HTML。
+     *
+     * @param bool $inner 隐藏段内部渲染：只做语法解析，末尾的表情/附件尺寸/插件加工
+     *                    留到外层统一跑一次（否则同一段正文会被加工两遍、多查一遍库）
+     */
+    public static function render(string $md, bool $inner = false): string
     {
         // 非法 UTF-8 兜底
         if (! mb_check_encoding($md, 'UTF-8')) {
@@ -39,6 +52,21 @@ final class Markdown
             $blocks[$idx] = '<div class="code-block">' . $label . $copy . '<pre><code' . $lang . '>' . Util::e($m[2]) . '</code></pre></div>';
             return "\x00BLOCK{$idx}\x00";
         }, $md) ?? $md;
+
+        // 回复可见：[hide]…[/hide]（也接受 [hide=reply]）。
+        // 必须在代码块抽取之后：``` 里出现的 [hide] 只是示例文本，不该变成隐藏段。
+        // 抽成占位符、等块级循环里单独成块，隐藏段内部的图片/列表/引用才能按正常规则解析
+        // （直接在这一步替换成 div 的话，后面的行内规则就碰不到内部内容了）。
+        $hides = [];
+        $md = preg_replace_callback('/\[hide(?:=[a-z]{1,8})?\]([\s\S]*?)\[\/hide\]/i', function ($m) use (&$hides) {
+            $idx = count($hides);
+            $hides[$idx] = $m[1];
+            return "\n\x00HIDE{$idx}\x00\n";
+        }, $md) ?? $md;
+        // 剩下的裸标记一律抹掉：嵌套写 [hide]外[hide]内[/hide]尾[/hide] 时，非贪婪配对
+        // 会把内层开标记当普通文字，页面上就会出现方括号原文。内容仍在外层隐藏段里，
+        // 只是合并成一段 —— 显示干净比支持「多层套娃」更重要。
+        $md = preg_replace('/\[\/?hide(?:=[a-z]{1,8})?\]/i', '', $md) ?? $md;
 
         // 转义所有 HTML（XSS 第一道门）
         $html = Util::e($md);
@@ -292,6 +320,15 @@ final class Markdown
                 $pIdx = null;
                 continue;
             }
+            // 回复可见占位：内部单独渲染一遍再包一层，自身就是块级元素
+            if (preg_match('/^\x00HIDE(\d+)\x00$/', $line, $m)) {
+                if ($inUl) { $out[] = '</ul>'; $inUl = false; }
+                if ($inOl) { $out[] = '</ol>'; $inOl = false; }
+                if ($inQuote) { $out[] = '</blockquote>'; $inQuote = false; }
+                $out[] = self::hideBlock((string) ($hides[(int) $m[1]] ?? ''));
+                $pIdx = null;
+                continue;
+            }
             // 标题
             if (preg_match('/^(#{1,6})\s+(.*)$/', $line, $m)) {
                 if ($inUl) { $out[] = '</ul>'; $inUl = false; }
@@ -377,6 +414,12 @@ final class Markdown
             }, $html) ?? $html;
         }
 
+        // 内层（隐藏段内部）到此为止：末尾这三步在外层会对整段 HTML 统一跑一次，
+        // 包括隐藏段里的图与表情，重复加工只会多查一遍附件表。
+        if ($inner) {
+            return trim($html);
+        }
+
         // 表情短码替换（跳过 pre/code）
         $html = Emoji::render($html);
 
@@ -390,6 +433,22 @@ final class Markdown
         }
 
         return trim($html);
+    }
+
+    /**
+     * 隐藏段：内容按正常规则再渲染一遍，再套一层带哨兵的容器。
+     *
+     * 为什么不在渲染时直接决定显示与否：content_html 是全站共用的一份缓存，
+     * 而「能不能看」取决于查看者。渲染层只负责标出「这是隐藏段」，
+     * 由 App\Hide 在输出前按身份替换 —— 这样隐藏正文根本不会出现在无权限者的响应里，
+     * 也不会因为某个页面忘了判断而漏出去（闸门只有一处）。
+     */
+    private static function hideBlock(string $md): string
+    {
+        $seq = ++self::$hideSeq;
+        return '<div class="md-hide" data-hide="reply"><!--HB' . $seq . '-->'
+            . self::render($md, true)
+            . '<!--HE' . $seq . '--></div>';
     }
 
     /**

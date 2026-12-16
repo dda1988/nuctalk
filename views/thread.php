@@ -426,7 +426,9 @@ $logLabel = [
           // 本楼附件：正文里没引用到的才列出来，避免和正文中的图片重复
           $looseAtts = [];
           foreach (($attByPost[(int) $p['id']] ?? []) as $a) {
-              if (! str_contains((string) $p['content_html'], 'id=' . (int) $a['id'] . '"')) {
+              // 用处理前的 HTML 判断：隐藏段被换成提示框之后，段内的图会「看起来没被引用」，
+              // 于是被当成松散附件列到正文外面 —— 图本身就这么漏出去了。
+              if (! str_contains((string) ($p['content_html_raw'] ?? $p['content_html']), 'id=' . (int) $a['id'] . '"')) {
                   $looseAtts[] = $a;
               }
           }
@@ -633,7 +635,11 @@ $logLabel = [
   <div class="pager-wrap"><?= $pg ?></div>
 </section>
 
-<?php if ($me && Perm::can($me, 'thread.reply', $fid) && ! $closed): ?>
+<?php if ($me && ! $closed && \App\Forum::isClosed($fid) && ! \App\Forum::bypassClosed($me)): ?>
+<section class="panel reply-panel" id="reply">
+  <div class="closed-note">本版已关闭，暂时不能回复。你仍然可以浏览、收藏这篇主题。</div>
+</section>
+<?php elseif ($me && Perm::can($me, 'thread.reply', $fid) && ! $closed): ?>
 <section class="panel reply-panel" id="reply">
   <div class="panel-head"><h2>发表回复</h2></div>
   <form method="post" action="index.php?r=post.reply&thread_id=<?= (int) $thread['id'] ?>">

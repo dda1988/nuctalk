@@ -21,6 +21,15 @@ use Core\Util;
 /** 用户业务：注册、登录、资料、密码、二次验证密码。 */
 final class User
 {
+    /** 已注销账号在公开页面上的统一显示名（数据库里的用户名保留给后台核对与登录校验） */
+    public const DELETED_NAME = '已注销用户';
+
+    /** 公开显示用的用户名：状态为 deleted 时统一换成「已注销用户」 */
+    public static function shownName(?string $username, ?string $status = null): string
+    {
+        return $status === 'deleted' ? self::DELETED_NAME : (string) $username;
+    }
+
     /**
      * 主密码强度尺子：公测前从 6 位收紧到 8 位，并挡掉最常见的弱口令。
      * 返回空串表示通过；调用方按自己的错误通道抛出或返回。
@@ -753,6 +762,23 @@ final class User
 
         DB::run('UPDATE users SET username = ?, email = ?, role = ?, status = ?, bio = ?, updated_at = ? WHERE id = ?',
             [$username, $email, $role, $status, $bio, gmdate('Y-m-d H:i:s'), $id]);
+        // 注销时把通知正文里保存的用户名快照一并换掉：通知是历史文案，
+        // 展示层没法再靠 JOIN 遮住，不改的话别人收到的「某某 回复了你」仍会露出旧用户名。
+        // 不能只按 actor_id 找：同类通知聚合后 actor_id 只保留第一个触发者，正文却可能写着后来者。
+        if ($status === 'deleted' && (string) $row['status'] !== 'deleted') {
+            $oldName = (string) $row['username'];
+            foreach (DB::all('SELECT id, data FROM notifications WHERE data LIKE ?', ['%' . $oldName . '%']) as $note) {
+                $data = json_decode((string) $note['data'], true);
+                if (is_array($data) && isset($data['text']) && is_string($data['text'])) {
+                    $newText = str_replace($oldName, self::DELETED_NAME, $data['text']);
+                    if ($newText !== $data['text']) {
+                        $data['text'] = $newText;
+                        DB::run('UPDATE notifications SET data = ? WHERE id = ?',
+                            [json_encode($data, JSON_UNESCAPED_UNICODE), (int) $note['id']]);
+                    }
+                }
+            }
+        }
         if ($role !== (string) $row['role']) {
             self::syncGroupToRole($id, $role);
         } elseif ($role === 'member' && isset($in['group_id'])) {

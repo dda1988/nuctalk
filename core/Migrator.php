@@ -23,7 +23,7 @@ if (! defined('NUCTALK_ROOT')) {
 final class Migrator
 {
     /** 当前结构版本；新增列/表时同步 +1 并写入 steps() */
-    public const VERSION = '3.6.0';
+    public const VERSION = '3.7.0';
 
     /** 本次请求的结构是否已经补齐（Auth 据此决定能不能把会话放进数据库） */
     private static bool $ready = false;
@@ -314,6 +314,13 @@ final class Migrator
             ['attachments', 'opt_size', 'BIGINT DEFAULT NULL'],
             ['attachments', 'opt_width', 'INTEGER DEFAULT NULL'],
             ['attachments', 'opt_height', 'INTEGER DEFAULT NULL'],
+            // 3.7.0：对象存储（图床）。五列全空 = 与升级前完全一致，读写都还在本地；
+            //     所以老库补完列不会有任何可见变化，要等站长在插件页里开启策略才生效。
+            ['attachments', 'storage_driver', 'VARCHAR(16) DEFAULT NULL'],
+            ['attachments', 'remote_key', 'VARCHAR(191) DEFAULT NULL'],
+            ['attachments', 'remote_opt_key', 'VARCHAR(191) DEFAULT NULL'],
+            ['attachments', 'remote_state', 'VARCHAR(12) DEFAULT NULL'],
+            ['attachments', 'remote_at', DB::driver() === 'mysql' ? 'DATETIME DEFAULT NULL' : 'TEXT DEFAULT NULL'],
         ];
     }
 

@@ -105,11 +105,19 @@ final class Forum
 
     public static function forums(): array
     {
-        $rows = DB::all('SELECT f.*, t.title AS last_title, t.last_post_at AS last_post_at, lu.username AS last_user
+        // 「最后发表」显示的是最后回复的人，不是主题作者（主流论坛都是这个口径）：
+        // 先按 threads.last_post_id 取最后一条可见楼层，取不到（首帖、指针为空、
+        // 或楼层已删）再退回主题作者。last_is_first 供模板区分「这是作者」和「这是回复者」。
+        $rows = DB::all('SELECT f.*, t.title AS last_title, t.last_post_at AS last_post_at,
+                                CASE WHEN lu.status = \'deleted\' THEN \'已注销用户\' ELSE lu.username END AS last_user,
+                                lu.id AS last_user_id,
+                                COALESCE(lp.is_first, 1) AS last_is_first
                         FROM forums f
                         LEFT JOIN threads t ON t.id = f.last_thread_id
                             AND t.deleted_at IS NULL AND t.status = \'published\'
-                        LEFT JOIN users lu ON lu.id = t.user_id
+                        LEFT JOIN posts lp ON lp.id = t.last_post_id
+                            AND lp.deleted_at IS NULL AND lp.status = \'published\'
+                        LEFT JOIN users lu ON lu.id = COALESCE(lp.user_id, t.user_id)
                         ORDER BY f.position ASC, f.id ASC');
         // last_thread_id 是写入时记住的指针，主题被删/隐藏后它会指向不可见主题，
         // 老库里也会留下这种脏指针（版块显示「暂无主题」但明明有帖）。这里兜底补一次。
@@ -118,8 +126,14 @@ final class Forum
                 continue;
             }
             $last = DB::one(
-                "SELECT t.id, t.title, t.last_post_at, u.username AS last_user
-                 FROM threads t LEFT JOIN users u ON u.id = t.user_id
+                "SELECT t.id, t.title, t.last_post_at,
+                        CASE WHEN u.status = 'deleted' THEN '已注销用户' ELSE u.username END AS last_user,
+                        u.id AS last_user_id,
+                        COALESCE(lp.is_first, 1) AS last_is_first
+                 FROM threads t
+                 LEFT JOIN posts lp ON lp.id = t.last_post_id
+                     AND lp.deleted_at IS NULL AND lp.status = 'published'
+                 LEFT JOIN users u ON u.id = COALESCE(lp.user_id, t.user_id)
                  WHERE t.forum_id = ? AND t.deleted_at IS NULL AND t.status = 'published'
                  ORDER BY t.last_post_at DESC, t.id DESC LIMIT 1",
                 [(int) $r['id']]
@@ -129,10 +143,40 @@ final class Forum
                 $r['last_title'] = $last['title'];
                 $r['last_post_at'] = $last['last_post_at'];
                 $r['last_user'] = $last['last_user'];
+                $r['last_user_id'] = $last['last_user_id'];
+                $r['last_is_first'] = $last['last_is_first'];
             }
         }
         unset($r);
         return $rows;
+    }
+
+    /**
+     * 重算单个主题的「最后一条可见楼层」指针。
+     *
+     * 为什么需要：threads.last_post_id / last_post_at 是回帖时增量写的，删楼层只改 posts，
+     * 指针会一直指着一条已删的楼层 —— 首页「最后发表」就会显示被删楼层的人和时间。
+     * 这里是结构变更（删/恢复/移动楼层、删首帖）之后的定点重算，成本只有一次查询。
+     * 一条可见楼层都没有（全在待审）时不动指针，维持原值，避免把时间抹成空。
+     */
+    public static function refreshThreadLast(int $threadId): void
+    {
+        if ($threadId <= 0) {
+            return;
+        }
+        $last = DB::one(
+            "SELECT id, created_at FROM posts
+             WHERE thread_id = ? AND deleted_at IS NULL AND status = 'published'
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+            [$threadId]
+        );
+        if (! $last) {
+            return;
+        }
+        DB::run(
+            'UPDATE threads SET last_post_id = ?, last_post_at = ? WHERE id = ?',
+            [(int) $last['id'], (string) $last['created_at'], $threadId]
+        );
     }
 
     /** 主题被删除/隐藏后重算版块的「最后发表」指针，避免版块列表指着一个不可见的主题 */
@@ -485,7 +529,9 @@ final class Forum
         // 3.5.1：带上 id，模板要把名字链到用户主页；纯用户名时代加不了链接。
         $modNames = [];
         try {
-            foreach (DB::all('SELECT fm.forum_id, u.id, u.username FROM forum_moderators fm
+            foreach (DB::all('SELECT fm.forum_id, u.id,
+                                     CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS username
+                              FROM forum_moderators fm
                               JOIN users u ON u.id = fm.user_id ORDER BY fm.id') as $m) {
                 $modNames[(int) $m['forum_id']][] = [
                     'id' => (int) $m['id'],
@@ -510,6 +556,11 @@ final class Forum
                 continue;
             }
             $children = $grouped[(int) $f['id']] ?? [];
+            // 分区被关闭：标题留着，下面不再列出任何版块
+            // （后台那个选项的说明写的就是「仍然显示标题，但下面没有可进入的版块」）。
+            if ((string) ($f['status'] ?? 'open') !== 'open') {
+                $children = [];
+            }
             // 传了 $viewer 就按「该用户能否访问」过滤：被禁止的版块不列出来，
             // 否则点进去才 403，体验很差。整个分区都被挡住时连分区标题一起收掉。
             if ($viewer !== null && $children) {
@@ -551,6 +602,39 @@ final class Forum
     {
         return DB::one('SELECT * FROM forums WHERE id = ?', [$id]);
     }
+
+    /**
+     * 版块是否已关闭（后台「版块设置 → 状态：关闭」）。
+     *
+     * 早先这个开关只写进库、前台没有任何地方读它 —— 站长关掉版块，会员照样能发帖回复，
+     * 等于摆设。现在把它当成「能看、不能写」的硬状态：浏览不受影响，发主题与回复一律挡。
+     *
+     * 请求内缓存：Perm::can() 每次渲染都会问一遍（列表页几十次），不缓存就是 N+1。
+     * 后台改状态不会发生在同一个请求里，缓存安全。
+     */
+    public static function isClosed(int $forumId): bool
+    {
+        if ($forumId <= 0) {
+            return false;
+        }
+        if (! array_key_exists($forumId, self::$closedMemo)) {
+            $st = DB::scalar('SELECT status FROM forums WHERE id = ?', [$forumId]);
+            self::$closedMemo[$forumId] = ($st !== null && (string) $st !== 'open');
+        }
+        return self::$closedMemo[$forumId];
+    }
+
+    /**
+     * 管理员与创始人不受「关闭」限制。
+     * 关版是为了停会员，不是把站长自己也锁在外面 —— 否则关版之后就没人能抢救。
+     */
+    public static function bypassClosed(?array $user): bool
+    {
+        return in_array((string) ($user['role'] ?? 'guest'), ['admin', 'founder'], true);
+    }
+
+    /** @var array<int,bool> 版块关闭状态缓存（见 isClosed） */
+    private static array $closedMemo = [];
 
     /**
      * 在同一层级内上移 / 下移一个版块或分区。
@@ -615,7 +699,8 @@ final class Forum
     {
         $parentId = self::parentCategoryId($forumId);
         $order = self::threadSortOrder($sort);
-        $sql = 'SELECT t.*, u.username AS author,
+        $sql = 'SELECT t.*,
+                       CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS author,
                        (SELECT COUNT(*) FROM posts p WHERE p.thread_id = t.id AND p.deleted_at IS NULL) AS post_total,
                        (SELECT COUNT(*) FROM polls pl WHERE pl.thread_id = t.id) AS has_poll
                 FROM threads t JOIN users u ON u.id = t.user_id
@@ -736,7 +821,9 @@ final class Forum
             return [];
         }
         try {
-            $rows = DB::all('SELECT u.id, u.username FROM forum_moderators fm
+            $rows = DB::all('SELECT u.id,
+                                    CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS username
+                             FROM forum_moderators fm
                              JOIN users u ON u.id = fm.user_id
                              WHERE fm.forum_id = ? ORDER BY fm.id', [$forumId]);
             return array_map(static fn (array $r): array => [
@@ -772,7 +859,8 @@ final class Forum
     /** 主题详情 + 作者（has_poll 给标题前的「投票」图标用） */
     public static function thread(int $id): ?array
     {
-        return DB::one('SELECT t.*, u.username AS author,
+        return DB::one('SELECT t.*,
+                               CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS author,
                                (SELECT COUNT(*) FROM polls pl WHERE pl.thread_id = t.id) AS has_poll
                         FROM threads t JOIN users u ON u.id = t.user_id WHERE t.id = ?', [$id]);
     }
@@ -789,7 +877,9 @@ final class Forum
     {
         $statuses = $withPending ? ['published', 'hidden', 'pending'] : ['published', 'hidden'];
         $ph = implode(',', array_fill(0, count($statuses), '?'));
-        $sql = 'SELECT p.*, u.username AS author, u.role AS author_role, u.group_id AS author_group, u.avatar AS author_avatar,
+        $sql = 'SELECT p.*,
+                       CASE WHEN u.status = \'deleted\' THEN \'已注销用户\' ELSE u.username END AS author,
+                       u.role AS author_role, u.group_id AS author_group, u.avatar AS author_avatar,
                        u.post_count AS author_posts, u.thread_count AS author_threads,
                        u.last_seen_at AS author_last_seen,
                        u.created_at AS author_joined, u.status AS author_status,
@@ -799,7 +889,8 @@ final class Forum
                        COALESCE(pr.show_signature, 0) AS author_show_signature,
                        COALESCE(pr.show_contact, 0) AS author_show_contact,
                        rev.reason AS edit_reason, rev.created_at AS edit_at,
-                       rev.editor_id AS edit_editor_id, eu.username AS edit_editor
+                       rev.editor_id AS edit_editor_id,
+                       CASE WHEN eu.status = \'deleted\' THEN \'已注销用户\' ELSE eu.username END AS edit_editor
                 FROM posts p JOIN users u ON u.id = p.user_id
                 LEFT JOIN user_profiles pr ON pr.user_id = u.id
                 -- 最后一次编辑是谁、什么时候：「本帖最后由 X 于 Y 修改」用。
@@ -905,6 +996,10 @@ final class Forum
             return;
         }
         self::recountReplies($threadId);
+        // 楼层增删之后「最后一条楼层」可能变了：不重算的话版块「最后发表」会一直
+        // 指着已删楼层。refreshForumLast() 是按 threads.last_post_at 排序选主题的，
+        // 所以必须先把它修好，再选版块指针。
+        self::refreshThreadLast($threadId);
 
         // 主题作者 + 所有楼层作者：删除/恢复会改变他们的主题数、帖子数
         $authors = [(int) $thread['user_id']];
@@ -920,6 +1015,26 @@ final class Forum
                 self::refreshForumLast($fid);
             }
         }
+
+        self::settled($threadId);
+    }
+
+    /**
+     * 主题可见性结算完毕的对外信号。
+     *
+     * 数量收尾（settleThread）与「内容刚公开」（发帖、回帖、审核通过）是两条不同的路径：
+     * 发帖回调、回帖回调里计数是增量维护的，不会走 settleThread，但图片同样需要别人接手
+     * （对象存储归档就是听这个信号）。所以两边都调这一个方法，事件只发一种。
+     *
+     * 调用方不做可见性判断：待审、私有版块、回收站里的主题也会照发，
+     * 由监听者自己查一遍（同一主题重复收到信号是常态，监听者必须幂等）。
+     */
+    public static function settled(int $threadId): void
+    {
+        if ($threadId <= 0) {
+            return;
+        }
+        \Core\Hook::fire('thread.settled', ['thread_id' => $threadId]);
     }
 
     /**
@@ -1058,6 +1173,8 @@ final class Forum
             0,
             '你的' . ((int) $post['is_first'] === 1 ? '主题「' . $thread['title'] . '」' : '回复') . '已通过审核，现在对所有人可见'
         );
+        // 审核通过 = 内容第一次真正公开，待审期间一直留在本地的图片这时才该出去
+        self::settled($tid);
         return true;
     }
 
@@ -1098,11 +1215,15 @@ final class Forum
             throw new \InvalidArgumentException('版块不存在');
         }
         Perm::require($user, 'thread.create', $forumId);
-        if ($forum['status'] !== 'open') {
-            throw new \InvalidArgumentException('该版块已关闭发帖');
+        // 关版检查放在权限之后：先确认「你有发帖权」，再说「这个版关了」，
+        // 否则游客会看到「版块已关闭」而不是「请先登录」。
+        // 管理员/创始人豁免：关版是为了停会员，站长自己还得能进去收拾。
+        if ($forum['status'] !== 'open' && ! self::bypassClosed($user)) {
+            throw new \InvalidArgumentException('该版块已关闭，暂时不能发新主题');
         }
 
-        $guard = self::guard($contentMd);
+        // 词库过滤：block 抛异常、review 转待审、replace 把正文里的词换掉（必须接回正文）
+        [$guard, $contentMd] = self::guard($contentMd);
         $pending = $guard === 'review' || self::needsReview($user, $forumId);
         $status = $pending ? 'pending' : 'published';
         $now = gmdate('Y-m-d H:i:s');
@@ -1143,12 +1264,8 @@ final class Forum
             }
             \App\Feature::createPoll($threadId, $pollIn);
         }
-        if (! empty($in['attachment_ids']) && is_array($in['attachment_ids'])) {
-            // 一帖最多挂 20 个附件：没有上限时脚本可以靠一次提交把整批上传塞进一帖
-            foreach (array_slice($in['attachment_ids'], 0, 20) as $aid) {
-                \App\Attachment::attachToPost((int) $aid, $postId, (int) $user['id']);
-            }
-        }
+        // 表单里登记的附件 + 正文里出现的站内附件，一起挂到首帖
+        self::bindAttachments($in, $contentMd, $postId, (int) $user['id']);
         \App\Feature::setSubscription((int) $user['id'], $threadId, 'mention');
         if (! empty($in['draft_id'])) {
             \App\Feature::deleteDraft((int) $user['id'], (int) $in['draft_id']);
@@ -1159,6 +1276,9 @@ final class Forum
             self::notifyAdmins('新主题「' . $title . '」进入待审队列（' . (string) $forum['name'] . '）', 'thread', $threadId, (int) $user['id']);
         }
         \Core\Hook::fire('thread.created', ['thread_id' => $threadId, 'post_id' => $postId, 'user_id' => (int) $user['id'], 'forum_id' => $forumId]);
+        // 公开主题在这里才算「落地」：附件已归属到楼层，可见性也定了，可以让外部功能接手。
+        // 待审主题同样发一次，监听者查到状态不是 published 会自己跳过。
+        self::settled($threadId);
         return $threadId;
     }
 
@@ -1212,12 +1332,17 @@ final class Forum
             && (int) $thread['user_id'] !== (int) $user['id']) {
             throw new \InvalidArgumentException('主题不存在');
         }
+        // 关版判断必须放在 Perm::require 之前：require 失败统一 404（不泄露资源存在性），
+        // 而「版块关了」是个该说清楚的正常状态，落成「页面不存在」就成了 bug 报告。
+        if (self::isClosed((int) $thread['forum_id']) && ! self::bypassClosed($user)) {
+            throw new \InvalidArgumentException('该版块已关闭，暂时不能回复');
+        }
         Perm::require($user, 'thread.reply', (int) $thread['forum_id']);
         if ($thread['is_locked']) {
             throw new \InvalidArgumentException('该主题已锁定，无法回复');
         }
 
-        $guard = self::guard($contentMd);
+        [$guard, $contentMd] = self::guard($contentMd);
         $pending = $guard === 'review' || self::needsReview($user, (int) $thread['forum_id']);
         $now = gmdate('Y-m-d H:i:s');
 
@@ -1253,12 +1378,40 @@ final class Forum
         });
 
         // 回复里的图片/附件也要挂到这条帖子上，否则会被当成孤立附件清掉
-        if (! empty($in['attachment_ids']) && is_array($in['attachment_ids'])) {
-            foreach (array_slice($in['attachment_ids'], 0, 20) as $aid) {
-                \App\Attachment::attachToPost((int) $aid, $postId, (int) $user['id']);
+        self::bindAttachments($in, $contentMd, $postId, (int) $user['id']);
+        // 附件归属完成后再通知：回帖带图时，归档从这一条开始，而不是等下次版务操作
+        self::settled($threadId);
+        return $postId;
+    }
+
+    /**
+     * 把本次提交的附件挂到楼层上（发帖 / 回帖 / 编辑三条路径共用）。
+     *
+     * 收集两处来源，缺一不可：
+     *  1. 表单字段 `attachment_ids`（数组或逗号串）；
+     *  2. **正文里出现的站内附件地址**。上传时 post_id 是 NULL（临时文件，只有上传者能看），
+     *     从草稿恢复、从自己的另一帖复制、或用 API / 脚本发帖时，表单里没有这个字段，
+     *     附件就永远挂在 NULL 上——作者自己看得到、别人打开是 404，很容易漏测。
+     *     attachToPost() 只接受「本人上传的、还没挂过的、或已挂在本楼的」三条，
+     *     所以扫正文不会把别人楼里的附件抢过来。
+     *
+     * 一帖最多挂 20 个：没有上限时脚本可以靠一次提交把整批上传塞进一帖。
+     */
+    private static function bindAttachments(array $in, string $md, int $postId, int $uid): void
+    {
+        $ids = $in['attachment_ids'] ?? [];
+        if (! is_array($ids)) {
+            $ids = explode(',', is_scalar($ids) ? (string) $ids : '');
+        }
+        $ids = array_map('intval', $ids);
+        if (preg_match_all('/attachment\.download(?:&amp;|&)id=(\d{1,9})/', $md, $am)) {
+            foreach ($am[1] as $v) {
+                $ids[] = (int) $v;
             }
         }
-        return $postId;
+        foreach (array_slice(array_unique(array_filter($ids, fn ($i) => $i > 0)), 0, 20) as $aid) {
+            \App\Attachment::attachToPost((int) $aid, $postId, $uid);
+        }
     }
 
     /** 插入帖子并计算楼层；唯一冲突时重试（最多 5 次） */
@@ -1352,6 +1505,20 @@ final class Forum
             \Core\Util::abort(404, '帖子不存在');
         }
 
+        /*
+         * 词库过滤在编辑时也要过一遍：否则「先发一条干净内容过审，保存后再把违禁词改进去」
+         * 就能完全绕过词库，过滤形同虚设。
+         *  - block：直接拒收；
+         *  - replace：就地改写正文（返回值必须接回来）；
+         *  - review：编辑路径没有「转待审」的既有通道（把已公开的楼层突然撤下会让读帖的人
+         *    看到空楼层），这里按拒收处理，让作者改掉再存。
+         * 放在权限判定之后，没权限的人先拿 404，不因为词库先暴露资源是否存在。
+         */
+        [$edGuard, $content] = self::guard($content);
+        if ($edGuard === 'review') {
+            throw new \InvalidArgumentException('内容包含需要审核的词语，请修改后重试');
+        }
+
         $isFirst = (int) $post['is_first'] === 1;
         // 标题先校验再进事务：正文已经写好、标题却因为长度不合规报错，
         // 会留下「正文改了、标题没改」的半截状态。
@@ -1376,33 +1543,8 @@ final class Forum
              * 编辑页也能上传图片/附件（Editor 默认带上传入口）。这些附件上传时
              * post_id 是 NULL（临时文件，只有上传者能看），必须在保存时补绑到本楼，
              * 否则正文里的图片对其他人一律 404 —— 作者自己能看到，很容易漏测。
-             * 发帖/回帖两条路径早就有这段逻辑，唯独编辑漏了。
              */
-            $ids = $in['attachment_ids'] ?? [];
-            if (is_string($ids)) {
-                $ids = array_filter(array_map('intval', explode(',', $ids)));
-            }
-            $ids = is_array($ids) ? array_map('intval', $ids) : [];
-            /*
-             * 光看表单不够：正文里直接粘贴站内图片地址（从草稿、从自己的另一帖复制，
-             * 或用 API/脚本发帖）时，表单里没有 attachment_ids，附件就永远挂在 NULL 上，
-             * 作者看得到、别人一律 404。这里把正文里出现的站内附件一并补绑。
-             * attachToPost() 只接受「本人上传的、还没挂过的、或已挂在本楼的」三条，
-             * 所以扫正文不会把别人的附件抢过来。
-             */
-            if (preg_match_all('/attachment\.download(?:&amp;|&)id=(\d{1,9})/', $content, $am)) {
-                foreach ($am[1] as $v) {
-                    $aid = (int) $v;
-                    if ($aid > 0) {
-                        $ids[] = $aid;
-                    }
-                }
-            }
-            foreach (array_unique($ids) as $aid) {
-                if ($aid > 0) {
-                    \App\Attachment::attachToPost($aid, $postId, (int) $user['id']);
-                }
-            }
+            self::bindAttachments($in, $content, $postId, (int) $user['id']);
             if ($isFirst && ($newTitle !== null || $newTags !== null)) {
                 $threadId = (int) $post['thread_id'];
                 if ($newTitle !== null) {
@@ -1443,25 +1585,43 @@ final class Forum
         }
     }
 
-    /** 词库过滤：block 拒收 / review 转审核 / replace 替换 */
-    private static function guard(string $content): string
+    /**
+     * 词库过滤：block 拒收 / review 转审核 / replace 替换。
+     *
+     * 返回 [判定结果, 替换后的正文]——必须一起回传：
+     * 原来只返回判定结果，replace 改的是函数内的局部变量，调用方拿到的还是原文，
+     * 于是「替换」型词过滤完全无效（违禁词照原样入库）。
+     *
+     * @return array{0: string, 1: string} [pass|review, 正文]
+     */
+    private static function guard(string $content): array
     {
         $words = DB::all('SELECT * FROM word_filters WHERE is_active = 1');
         $result = 'pass';
         foreach ($words as $w) {
-            $hit = $w['match_type'] === 'exact'
-                ? trim($content) === $w['word']
-                : mb_strpos($content, $w['word']) !== false;
-            if (! $hit) continue;
-            if ($w['action'] === 'block') {
+            $word = (string) ($w['word'] ?? '');
+            // 空词条会让 mb_strpos 永远返回 0、str_replace 把每个字符间都插一遍，
+            // 后台误存一条空记录就足以毁掉所有正文，这里直接跳过。
+            if ($word === '') {
+                continue;
+            }
+            $hit = ($w['match_type'] ?? '') === 'exact'
+                ? trim($content) === $word
+                : mb_strpos($content, $word) !== false;
+            if (! $hit) {
+                continue;
+            }
+            $action = (string) ($w['action'] ?? 'review');
+            if ($action === 'block') {
                 throw new \InvalidArgumentException('内容包含禁止的词语，请修改后重试');
-            } elseif ($w['action'] === 'review') {
+            } elseif ($action === 'review') {
                 $result = 'review';
-            } elseif ($w['action'] === 'replace') {
-                $content = str_replace($w['word'], $w['replacement'] ?? '***', $content);
+            } elseif ($action === 'replace') {
+                $replacement = (string) ($w['replacement'] ?? '');
+                $content = str_replace($word, $replacement !== '' ? $replacement : '***', $content);
             }
         }
-        return $result;
+        return [$result, $content];
     }
 
     /** 清洗标题与正文 */
@@ -1532,6 +1692,8 @@ final class Forum
     /** @提及：只通知真实存在的用户名，跳过自己 */
     private static function notifyMentions(string $content, int $threadId, int $postId, int $actorId): void
     {
+        // 隐藏段里的 @ 不算：被喊来的人未必有权限看那段内容，通知发出去等于提示「这里有东西」。
+        $content = Hide::stripMd($content);
         if (! preg_match_all('/@([\x{4e00}-\x{9fa5}a-zA-Z0-9_]{2,16})/u', $content, $m)) return;
         $names = array_slice(array_unique($m[1]), 0, 10);
         $actor = DB::one('SELECT username FROM users WHERE id = ?', [$actorId]);

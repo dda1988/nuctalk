@@ -20,8 +20,9 @@ if (! defined('NUCTALK_ROOT')) {
  *
  * 数据落在 bans 表（早期预留的表名，本版扩列承载处罚记录）。
  * **处罚表是事实来源，users.status 只是 ban 的投影**：
- *  - 下 ban → 同时写 status='banned'（登录拦截沿用 Auth 现有代码）；
- *  - 撤销 / 到期 → 回写 status='active'，前提是没有其它生效中的 ban；
+ *  - 下**全站** ban → 同时写 status='banned'（登录拦截沿用 Auth 现有代码）；
+ *    **版块级** ban 不碰 status（否则会把用户全站踢下线，又被懒解封立刻撤销）；
+ *  - 撤销 / 到期 → 回写 status='active'，前提是没有其它生效中的全站 ban；
  *  - mute / warning **绝不碰 status**，否则 Auth 会把「禁言」当成「封号」直接踢下线。
  *
  * 到期不做定时任务：Auth::user() 命中 banned 时反查一次，已过期就自动回写放行。
@@ -403,8 +404,16 @@ final class Penalty
             'source_id' => isset($opt['source_id']) ? (int) $opt['source_id'] : null,
         ]);
 
-        // 封禁才投影到 users.status；禁言 / 警告绝不碰它
-        if ($type === 'ban') {
+        /*
+         * 只有**全站**封禁才投影到 users.status；禁言 / 警告 / 版块级封禁绝不碰它。
+         *
+         * users.status='banned' 是「能不能登录」的唯一开关，一旦写上，Auth::user() / User::login()
+         * 会把用户全站踢下线。而 releaseIfExpired() 反查的是 banned()，后者只认 scope_type='site'，
+         * 版块级封禁查不到 → 下一次请求立刻把 status 改回 active。
+         * 结果：版主/管理员下的版块封禁（a）先让用户莫名其妙掉线，（b）随即被静默解除，
+         * 封禁从头到尾没生效。版块封禁的拦截走 Penalty::muted()/assertCanPost($me,$fid)。
+         */
+        if ($type === 'ban' && $scopeType === 'site') {
             DB::run('UPDATE users SET status = ?, updated_at = ? WHERE id = ?', ['banned', $now, $targetId]);
         }
 
@@ -561,7 +570,9 @@ final class Penalty
         return match ($type) {
             'warning' => '你' . $where . '收到一次警告：' . $reason . '。请留意社区规则。',
             'mute' => '你' . $where . '被禁言' . $until . '：' . $reason,
-            'ban' => '你的账号被封禁' . $until . '：' . $reason . '。如有异议请联系管理员。',
+            'ban' => $forumName !== ''
+                ? '你已被禁止在「' . $forumName . '」发言' . $until . '：' . $reason
+                : '你的账号被封禁' . $until . '：' . $reason . '。如有异议请联系管理员。',
             default => $reason,
         };
     }
@@ -575,6 +586,10 @@ final class Penalty
         $exp = self::expiryText($row);
         $reason = (string) ($row['reason'] ?? '');
         if ((string) ($row['type'] ?? '') === 'ban') {
+            // 版块级封禁只限制该版发言，文案必须说清范围，否则用户以为整个账号被封了
+            if ((string) ($row['scope_type'] ?? 'site') === 'forum') {
+                return '你已被禁止在' . $scope . '发言（' . $exp . '）。原因：' . $reason;
+            }
             return '该账号已被封禁（' . $exp . '）。原因：' . $reason;
         }
         return '你正在' . $scope . '被' . $label . '，' . ($remain === '永久' ? '永久生效' : '剩余 ' . $remain)

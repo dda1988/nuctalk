@@ -50,6 +50,8 @@ final class Editor
         $uploadOn = Schema::setting('upload.enabled', '1') === '1';
         $attach = (bool) ($o['attach'] ?? true) && $uploadOn;
         $image = (bool) ($o['image'] ?? true) && $uploadOn;
+        // 外链图片不经过本站上传，站点关掉附件上传时也该能用（只要调用方没把 image 关掉）
+        $imageUrl = (bool) ($o['image'] ?? true);
         $title = $o['title'] ?? null;
         $maxMb = max(1, (int) (Schema::setting('upload.max_mb', '8') ?: 8));
 
@@ -60,6 +62,10 @@ final class Editor
         }
         // 正文里的「复制」按钮在编辑器里没有意义，去掉，避免误点
         $html = preg_replace('/<button[^>]*class="code-copy"[^>]*>.*?<\/button>/iu', '', $html) ?? $html;
+        // 回复可见段：编辑器里不认哨兵注释，换成 data-md-hide 便于 JS 序列化回 [hide]…
+        // 哨兵是给输出闸门定位用的，编辑器全程在服务端可信环境里，留着只会变成注释节点。
+        $html = preg_replace('/<div class="md-hide"[^>]*><!--HB\d+-->/u', '<div class="md-hide" data-md-hide="1">', $html) ?? $html;
+        $html = preg_replace('/<!--HE\d+-->/u', '', $html) ?? $html;
 
         $h = '<div class="editor" data-editor data-preview-url="index.php?r=post.preview" data-max-mb="' . $maxMb . '">';
 
@@ -81,6 +87,7 @@ final class Editor
             . self::btn('h2', '<b class="tb-h">H</b>', '小标题')
             . self::btn('quote', Icon::svg('quote', 14), '引用')
             . self::btn('code', Icon::svg('code', 14), '代码块')
+            . self::btn('hide', Icon::svg('lock', 14) . '<span class="tb-txt">回复可见</span>', '把选中内容设为回复可见')
             . '<span class="tdiv"></span>'
             . self::btn('ul', Icon::svg('list', 14), '无序列表')
             . self::btn('ol', Icon::svg('listol', 14), '有序列表')
@@ -123,8 +130,7 @@ final class Editor
             . '</select>'
             . '<span class="tdiv"></span>'
             . self::btn('link', Icon::svg('link', 14), '插入链接')
-            . ($image ? self::btn('image', Icon::svg('image', 14), '上传图片') : '')
-            . ($attach ? self::btn('attach', Icon::svg('attach', 14) . '<span>附件</span>', '上传附件') : '')
+            // 图片 / 附件 / 外链图片的上传入口统一收在下方 .editor-uprow，工具栏不再重复放图标
             . '<span class="tdiv"></span>'
             . self::btn('clear', Icon::svg('eraser', 14), '清除格式')
             . self::btn('emoji', '&#9786;', '插入表情')
@@ -144,6 +150,18 @@ final class Editor
             . '<button type="button" class="btn btn-sm btn-primary" data-urlok>确定</button>'
             . '</div>';
 
+        // 外链图片弹层：只填图片地址，插进正文的是 Markdown 图片 ![](url)
+        if ($imageUrl) {
+            $h .= '<div class="imgurl-pop" data-imgurlpop>'
+                . '<div class="imgurl-row">'
+                . '<input type="url" data-imgurlinput placeholder="https://example.com/pic.jpg" aria-label="外链图片地址" autocomplete="off">'
+                . '<button type="button" class="btn btn-sm btn-primary" data-imgurlok>插入</button>'
+                . '<button type="button" class="btn btn-sm" data-imgurlcancel>取消</button>'
+                . '</div>'
+                . '<p class="imgurl-tip">粘贴以 http(s):// 开头的图片地址，点「插入」或按回车；点空白处、按 Esc 或「取消」收起。插入后点图片可调对齐和宽度。</p>'
+                . '</div>';
+        }
+
         // 富文本区：看到的即最终效果
         $h .= '<div class="editor-rich" contenteditable="true" data-rich role="textbox" aria-multiline="true"'
             . ' data-ph="' . Util::e($ph) . '"'
@@ -157,20 +175,23 @@ final class Editor
         $acceptImg = 'image/jpeg,image/png,image/gif,image/webp';
         $h .= '<div class="editor-attach" data-attach-list></div><div data-attach-ids></div>';
 
-        // 上传入口做成 <label> 包住 file 控件：不依赖 JS，点了必定弹选择框。
-        // 工具栏的图标按钮是第二条路（内部对同一个 input 调 click）。两条路都留着，
-        // 免得某个浏览器/插件把 execCommand 或 click() 拦掉时彻底没法上传。
-        if ($image || $attach) {
+        // 上传入口只此一处：<label> 包住 file 控件，不依赖 JS，点了必定弹选择框
+        // （外链图片同为这里的按钮，打开弹层填地址）。工具栏不再重复放图片 / 附件图标。
+        if ($image || $attach || $imageUrl) {
             $h .= '<div class="editor-uprow">';
             if ($image) {
                 $h .= '<label class="file-btn"><span>' . Icon::svg('image', 14) . ' 上传图片</span>'
                     . '<input type="file" data-image-file accept="' . $acceptImg . '" hidden multiple></label>';
             }
+            if ($imageUrl) {
+                $h .= '<button type="button" class="file-btn imgurl-btn" data-imgurl-open><span>'
+                    . Icon::svg('imageurl', 14) . ' 外链图片</span></button>';
+            }
             if ($attach) {
                 $h .= '<label class="file-btn"><span>' . Icon::svg('attach', 14) . ' 上传附件</span>'
                     . '<input type="file" data-attach-file hidden multiple accept="' . Util::e(self::accept()) . '"></label>';
             }
-            $h .= '<span class="faint small">也可以直接把截图粘贴进来，或把文件拖到编辑区</span>';
+            $h .= '<span class="faint small">也可以把截图粘贴进来或把文件拖到编辑区；外链图片不占本站空间</span>';
             $h .= '</div>';
         }
         $h .= '</div>';
@@ -179,7 +200,8 @@ final class Editor
             . '<div class="editor-tip"><span class="faint">'
             . ($uploadOn
                 ? '支持直接粘贴截图、拖入图片或文件 · 单个文件最大 ' . $maxMb . ' MB'
-                : '本站已关闭附件上传')
+                    . ($imageUrl ? ' · 支持外链图片' : '')
+                : ($imageUrl ? '本站已关闭附件上传 · 仍可插入外链图片' : '本站已关闭附件上传'))
             . '</span>'
             . '<kbd>Ctrl+B</kbd><kbd>Ctrl+I</kbd><kbd>Ctrl+Enter 提交</kbd>'
             . '</div>'

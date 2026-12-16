@@ -1,0 +1,8 @@
+{
+  "name": "对象存储图床",
+  "version": "1.0.0",
+  "description": "把图片附件放到 S3 兼容对象存储（七牛 / R2 / OSS / COS / MinIO）。已发布的图走 CDN 直链（公开与私密版块一致），草稿与待审内容留在本地。",
+  "author": "NucTalk",
+  "admin": { "title": "对象存储图床", "group": "运营" },
+  "hooks": ["thread.settled", "attachment.purged"]
+}

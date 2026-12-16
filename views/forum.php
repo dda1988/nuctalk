@@ -16,6 +16,15 @@ $canProfile = Perm::can($me, 'user.view');
   <a href="index.php">首页</a><span class="sp">»</span><span><?= Util::e($forum['name']) ?></span>
 </div>
 
+<?php if (\App\Forum::isClosed((int) $forum['id'])): ?>
+  <div class="fgate-note is-closed">
+    <span><b>本版已关闭</b>：可以浏览，但不能发新主题或回复。</span>
+    <?php if (\App\Forum::bypassClosed($me)): ?>
+      <span class="faint">· 管理员与创始人不受限制</span>
+    <?php endif ?>
+  </div>
+<?php endif ?>
+
 <section class="panel">
   <div class="tbar">
     <div style="min-width:0">

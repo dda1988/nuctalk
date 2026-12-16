@@ -8,8 +8,15 @@ if (! defined('NUCTALK_ROOT')) {
 /** 维护模式页：503，普通用户可见，管理员不经过这里 */
 use Core\Util;
 use Core\Schema;
-$siteName = Schema::setting('site.name', '叙核 NucTalk');
-$note = Schema::setting('site.maintenance_note', '');
+// 恢复期间（data/restore.lock）可能在 DB 初始化之前就直接输出本页（MySQL 半导入时库里
+// 甚至连 settings 表都没有），所以站点名称与说明读不到时用缺省值，不能在这里抛 500。
+try {
+    $siteName = Schema::setting('site.name', '叙核 NucTalk');
+    $note = Schema::setting('site.maintenance_note', '');
+} catch (\Throwable $e) {
+    $siteName = '叙核 NucTalk';
+    $note = '';
+}
 // 与错误页同理：维护页可能出现在任意路径上，资源路径按入口脚本所在目录算，
 // 否则深层地址下 CSS/图标会解析到不存在的目录（子目录部署也一并照顾）。
 $__dir = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'))), '/');

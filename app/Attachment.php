@@ -275,12 +275,29 @@ final class Attachment
     }
 
     /** 处理上传，返回 [id] 或抛异常 */
-    public static function upload(int $uid, array $file, ?int $postId = null): array
+    /**
+     * 保存一个附件。
+     *
+     * $trustedLocal 给内部调用方用（目前是 AI 发帖接口：请求走 PUT + JSON，图片以 base64 传）。
+     * 那种请求 PHP 不会填 $_FILES，is_uploaded_file() 必然为假，move_uploaded_file() 也搬不动。
+     * 所以允许传入「调用方自己已经落到磁盘上的普通文件」，改用 realpath + is_file 校验。
+     *
+     * 注意这一关之后的所有判定一行都不跳：扩展名白名单、真实类型检测、脚本特征扫描、
+     * 像素炸弹防护、每日额度、秒传去重、水印、展示版生成，全部照常跑。
+     * 换句话说，$trustedLocal 只放宽「文件从哪来」，不放宽「文件是什么」。
+     */
+    public static function upload(int $uid, array $file, ?int $postId = null, bool $trustedLocal = false): array
     {
         if (Schema::setting('upload.enabled', '1') !== '1') {
             throw new \InvalidArgumentException('本站已关闭附件上传');
         }
-        if (! isset($file['tmp_name']) || ! is_uploaded_file($file['tmp_name'])) {
+        if ($trustedLocal) {
+            $real = is_string($file['tmp_name'] ?? null) ? realpath((string) $file['tmp_name']) : false;
+            if ($real === false || ! is_file($real)) {
+                throw new \InvalidArgumentException('没有收到文件（临时文件不可读）');
+            }
+            $file['tmp_name'] = $real;
+        } elseif (! isset($file['tmp_name']) || ! is_uploaded_file($file['tmp_name'])) {
             throw new \InvalidArgumentException('没有收到文件。如果文件很大，可能是 PHP 的 upload_max_filesize / post_max_size 限制');
         }
         $err = (int) ($file['error'] ?? UPLOAD_ERR_OK);
@@ -406,8 +423,13 @@ final class Attachment
                 } else {
                     DB::run("UPDATE attachments SET opt_key = '' WHERE sha256 = ?", [$sha]);
                 }
+            } elseif ($existing['opt_key'] === '') {
+                // 同图此前已评估为「不需要展示版」（小图 / 压不动）：新记录沿用结论。
+                // 不标已评估的话新记录 opt_key 会被写成 NULL（= 待评估），
+                // 维护工具「优化下一批」和设置页的待补提示会反复把它当成漏网的。
+                $optEvaluated = true;
             }
-        } elseif (! move_uploaded_file($file['tmp_name'], $dest)) {
+        } elseif (! ($trustedLocal ? self::relocate($file['tmp_name'], $dest) : move_uploaded_file($file['tmp_name'], $dest))) {
             throw new \InvalidArgumentException('无法保存文件，请检查 data/ 权限');
         } else {
             @chmod($dest, 0644);
@@ -465,7 +487,18 @@ final class Attachment
         $useOrig = isset($_GET['orig']) && (string) $_GET['orig'] === '1';
         $optKey = (string) ($att['opt_key'] ?? '');
         $optPath = $optKey !== '' ? self::dir() . '/' . $optKey : '';
-        $useOpt = ! $useOrig && $optPath !== '' && is_file($optPath);
+
+        // 对象存储：只对「确认归档成功」的行发直链。
+        // 不能拿「key 有值」当判据 —— 上传失败时 key 可能已经写库，
+        // 那样会 302 到一个不存在的对象，用户看到的是裂图，比留在本地读糟得多。
+        $remoteReady = (string) ($att['remote_state'] ?? '') === 'done';
+        $remoteOrigKey = $remoteReady ? (string) ($att['remote_key'] ?? '') : '';
+        $remoteOptKey = $remoteReady ? (string) ($att['remote_opt_key'] ?? '') : '';
+
+        // 展示版能不能用：本地有文件，或者远端有对象。
+        // 后半句是 all 档的前提 —— 那种档位下本地展示版已经删了，
+        // 只看 is_file 的话会退回原图，展示版省下来的带宽就白省了。
+        $useOpt = ! $useOrig && $optKey !== '' && (is_file($optPath) || $remoteOptKey !== '');
         // 老浏览器不认识 WebP：宁可多发原图，也不要给一张破图
         if ($useOpt && strtolower((string) ($att['opt_mime'] ?? '')) === 'image/webp') {
             $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
@@ -475,11 +508,6 @@ final class Attachment
         }
         $path = $useOpt ? $optPath : $origPath;
         $mime = $useOpt ? (string) $att['opt_mime'] : (string) $att['mime'];
-
-        if (! is_file($path)) {
-            http_response_code(404);
-            exit('文件已丢失');
-        }
 
         $uid = (int) ($me['id'] ?? 0);
         $isAdmin = $me && \Core\Perm::can($me, 'admin.content');
@@ -539,6 +567,37 @@ final class Attachment
             exit('文件不存在');
         }
 
+        // 对象存储直链：放在权限与付费闸门之后 —— 否则付费内容里的图会被直接公开。
+        // 用 302 不用 301：301 会被浏览器长期缓存，将来换域名/换桶收不回来。
+        // max-age 600 让同一张图十分钟内不再打 PHP；省下的是图片字节，请求本身仍会到这里。
+        $remoteKey = $useOpt ? $remoteOptKey : $remoteOrigKey;
+        if ($remoteKey !== '') {
+            $url = \Core\Storage::url($remoteKey);
+            if ($url !== null) {
+                DB::run('UPDATE attachments SET download_count = download_count + 1 WHERE id = ?', [$id]);
+                header('Cache-Control: private, max-age=600');
+                header('Location: ' . $url, true, 302);
+                exit;
+            }
+        }
+
+        // 本地兜底。先把「选中的那份其实不在」的情况纠正过来，再判 404：
+        // 展示版没了就发原图，原图没了就用展示版 —— 手里明明有一份，没有理由报丢失。
+        if ($useOpt && ! is_file($optPath) && is_file($origPath)) {
+            $useOpt = false;
+            $path = $origPath;
+            $mime = (string) $att['mime'];
+        } elseif (! $useOpt && ! is_file($origPath) && $optPath !== '' && is_file($optPath)) {
+            $useOpt = true;
+            $path = $optPath;
+            $mime = (string) $att['opt_mime'];
+        }
+
+        if (! is_file($path)) {
+            http_response_code(404);
+            exit('文件已丢失');
+        }
+
         DB::run('UPDATE attachments SET download_count = download_count + 1 WHERE id = ?', [$id]);
         // 只回放白名单内的 MIME；其余一律按二进制流下载，避免把上传内容当页面渲染
         $known = in_array($mime, array_column(self::MAP, 0), true);
@@ -561,6 +620,24 @@ final class Attachment
     public static function byPost(int $postId): array
     {
         return DB::all('SELECT id, original_name, mime, size_bytes, width, height FROM attachments WHERE post_id = ? ORDER BY id', [$postId]);
+    }
+
+    /**
+     * 把调用方自己的临时文件搬进附件目录（配合 $trustedLocal 使用）。
+     *
+     * rename 是原子的，但跨分区会失败（临时目录在 /tmp、data 在另一块盘时很常见），
+     * 这时退回 copy + unlink。两个都失败才算真失败。
+     */
+    private static function relocate(string $from, string $to): bool
+    {
+        if (@rename($from, $to)) {
+            return true;
+        }
+        if (@copy($from, $to)) {
+            @unlink($from);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -716,12 +793,14 @@ final class Attachment
      */
     public static function cleanOrphans(): array
     {
-        $rows = DB::all('SELECT a.id, a.storage_key, a.size_bytes, a.opt_key FROM attachments a
+        $rows = DB::all('SELECT a.id, a.storage_key, a.size_bytes, a.opt_key, a.remote_key, a.remote_opt_key
+                         FROM attachments a
                          LEFT JOIN posts p ON p.id = a.post_id
                          WHERE a.post_id IS NULL OR p.id IS NULL OR p.deleted_at IS NOT NULL');
         $deletedRows = 0;
         $deletedFiles = 0;
         $freed = 0;
+        $purge = [];
         foreach ($rows as $a) {
             $key = (string) $a['storage_key'];
             $optKey = (string) ($a['opt_key'] ?? '');
@@ -746,7 +825,44 @@ final class Attachment
                     }
                 }
             }
+            // 云端副本：记候选 key，循环外统一发一次事件。
+            // 引用计数按 remote_* 列算，不能按 storage_key 算 —— 同名的本地文件
+            // 可能被另一条「没上云」的记录共用，那样会误判成还有引用。
+            $remoteKey = (string) ($a['remote_key'] ?? '');
+            if ($remoteKey !== '' && (int) DB::scalar('SELECT COUNT(*) FROM attachments WHERE remote_key = ?', [$remoteKey]) === 0) {
+                $purge[] = $remoteKey;
+            }
+            $remoteOpt = (string) ($a['remote_opt_key'] ?? '');
+            if ($remoteOpt !== '' && $remoteOpt !== $remoteKey
+                && (int) DB::scalar('SELECT COUNT(*) FROM attachments WHERE remote_opt_key = ?', [$remoteOpt]) === 0) {
+                $purge[] = $remoteOpt;
+            }
         }
+        self::firePurge($purge);
         return ['rows' => $deletedRows, 'files' => $deletedFiles, 'freed' => $freed];
     }
+
+    /**
+     * 通知插件：这些对象可能已经没人引用了，可以删云端副本。
+     *
+     * 只给「候选 key」，引用计数由插件自己再复核一遍。原因是秒传去重让多条记录
+     * 共用同一个对象，而调用这个方法时附件行已经删掉了，核心算不准剩余引用。
+     *
+     * array_values 不能省：array_unique 会保留原下标，直接交给 json_encode
+     * 会变成对象 {"0":...} 而不是数组，插件那边就取不到列表了。
+     */
+    public static function firePurge(array $keys): void
+    {
+        $keys = array_values(array_unique(array_filter($keys, static fn ($k) => is_string($k) && $k !== '')));
+        if ($keys === []) {
+            return;
+        }
+        try {
+            \Core\Hook::fire('attachment.purged', ['keys' => $keys]);
+        } catch (\Throwable $e) {
+            // 清云端失败不能影响本地清理：帖子已经删了，报错只会让人以为没删掉
+            error_log('[nuctalk] attachment purge: ' . $e->getMessage());
+        }
+    }
+
 }

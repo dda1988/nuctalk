@@ -67,6 +67,33 @@ final class DB
         }
     }
 
+    /**
+     * 断开当前连接（恢复备份换库文件时用）。
+     * SQLite 先尽量把 WAL 落回主库文件：Windows 下文件被连接占用时无法 rename，
+     * 不释放连接就换库会直接失败；WAL 没合并就改名也会丢掉最近提交的数据。
+     */
+    public static function disconnect(): void
+    {
+        if (self::$pdo === null) {
+            return;
+        }
+        if (self::$driver !== 'mysql') {
+            try {
+                self::$pdo->exec('PRAGMA wal_checkpoint(TRUNCATE)');
+            } catch (\Throwable $e) {
+                // 只读/已损坏/没有 WAL 时忽略，后面照常释放连接
+            }
+        }
+        self::$pdo = null;
+    }
+
+    /** 释放旧连接后按配置重新连接（恢复流程由 App\Restore 调用） */
+    public static function reconnect(array $cfg): void
+    {
+        self::disconnect();
+        self::init($cfg);
+    }
+
     public static function prefix(): string
     {
         return self::$prefix;

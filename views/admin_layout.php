@@ -142,7 +142,7 @@ $permOf = [
     </div>
   </div>
 </div>
-<div id="flash-data" hidden data-flash="<?= Util::e((string) ($_flash ?? '')) ?>" data-type="ok"></div>
+<div id="flash-data" hidden data-flash="<?= Util::e((string) ($_flash ?? '')) ?>" data-type="<?= ! empty($_flashType) ? Util::e((string) $_flashType) : 'ok' ?>"></div>
 <script src="<?= Util::e(Util::asset('assets/app.js')) ?>"></script>
 </body>
 </html>

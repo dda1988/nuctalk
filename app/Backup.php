@@ -17,9 +17,11 @@ use Core\Migrator;
 /**
  * 备份：把「数据库 + 附件」打成一份可带走的 ZIP。
  *
- * 设计边界（用户 2026-12-08 定稿）：
+ * 设计边界（用户 2026-12-08 定稿，2026-12-16 起开放后台一键恢复）：
  *   - 只做手工生成，不做定时、不做升级前自动备份；
- *   - 不做后台一键恢复，只在包内放 RESTORE.txt 文字说明；
+ *   - 后台「维护工具 → 备份管理」支持一键恢复（见 App\Restore），但开始前
+ *     必先自动生成一份 purpose=pre_restore 的回滚点，失败自动回滚；
+ *     恢复仅创始人 / 被授予 system.restore 的人可用，并要求再次输入密码；
  *   - MySQL 用纯 PHP 分卷导出，不依赖 shell / mysqldump；
  *   - 备份包不含 data/config.php、日志、旧备份。
  *
@@ -60,7 +62,8 @@ final class Backup
     /**
      * 生成一份完整备份。
      *
-     * @param array{include_attachments?:bool,volume_mb?:int,gzip?:bool} $opts
+     * @param array{include_attachments?:bool,volume_mb?:int,gzip?:bool,purpose?:string} $opts
+     *        purpose：manual（手工，默认）| pre_restore（恢复前自动生成的回滚点）
      * @return array 备份摘要（与 list() 单项同构）
      */
     public static function create(array $opts = []): array
@@ -69,6 +72,7 @@ final class Backup
 
         $includeAtt = (bool) ($opts['include_attachments'] ?? true);
         $gzip = (bool) ($opts['gzip'] ?? true);
+        $purpose = ($opts['purpose'] ?? 'manual') === 'pre_restore' ? 'pre_restore' : 'manual';
         $volumeMb = (int) ($opts['volume_mb'] ?? self::VOLUME_DEFAULT_MB);
         $volumeMb = max(self::VOLUME_MIN_MB, min(self::VOLUME_MAX_MB, $volumeMb));
 
@@ -110,6 +114,13 @@ final class Backup
                 'include_attachments' => $includeAtt,
                 'gzip' => DB::driver() === 'mysql' ? $gzip : false,
                 'volume_bytes' => DB::driver() === 'mysql' ? $volumeMb * 1024 * 1024 : 0,
+                // —— v1.2.3 追加的可选字段（旧包没有，恢复预检按缺省容忍）——
+                // purpose：区分手工备份与恢复前自动生成的「回滚点」
+                'purpose' => $purpose,
+                // counts：核心表条数概览，用于恢复前预检的「会回退多少内容」
+                'counts' => self::tableCounts(),
+                // storage：生成备份时的图床策略摘要，用于恢复时提示云端图是否完整
+                'storage' => self::storageSummary(),
                 // 下面两项要等 ZIP 完成后才知道，包内先留空，真实值写 sidecar
                 'zip_bytes' => 0,
                 'zip_sha256' => '',
@@ -709,6 +720,69 @@ final class Backup
 
     // ---------------------------------------------------------------- 杂项
 
+    /**
+     * 恢复预检用的核心表条数概览。口径（恢复报告按同一口径对比当前值）：
+     *   users = 全部账号；threads / posts = 未进回收站；attachments / forums = 全部行。
+     * 任何一张表缺失（极老的库 / 迁移途中）只跳过该表，不让备份失败。
+     *
+     * @return array<string,int>
+     */
+    public static function tableCounts(): array
+    {
+        $map = [
+            'users' => 'SELECT COUNT(*) FROM users',
+            'threads' => 'SELECT COUNT(*) FROM threads WHERE deleted_at IS NULL',
+            'posts' => 'SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL',
+            'attachments' => 'SELECT COUNT(*) FROM attachments',
+            'forums' => 'SELECT COUNT(*) FROM forums',
+        ];
+        $out = [];
+        foreach ($map as $k => $sql) {
+            try {
+                $out[$k] = (int) DB::scalar($sql);
+            } catch (\Throwable $e) {
+                // 表不存在：跳过
+            }
+        }
+        return $out;
+    }
+
+    /** 生成备份时的图床策略摘要（未启用时也记 local，旧包没有该字段） */
+    private static function storageSummary(): array
+    {
+        $enabled = false;
+        $policy = 'local';
+        try {
+            $enabled = \Core\Storage::enabled();
+            $policy = \Core\Storage::policy();
+        } catch (\Throwable $e) {
+            // Storage 不可用（极老的包/中途升级）：按未启用记
+        }
+        return ['driver' => $enabled ? 's3' : 'local', 'policy' => $policy];
+    }
+
+    /**
+     * 读取任意备份 ZIP 包内的 manifest.json（不信任包内内容，只解析返回）。
+     * 供 App\Restore 预检外部包 / 计算回滚备份清单使用。
+     */
+    public static function manifestOf(string $zipPath): ?array
+    {
+        if (! is_file($zipPath) || ! class_exists('\ZipArchive')) {
+            return null;
+        }
+        $zip = new \ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            return null;
+        }
+        $raw = $zip->getFromName('manifest.json');
+        $zip->close();
+        if ($raw === false) {
+            return null;
+        }
+        $data = json_decode($raw, true);
+        return is_array($data) ? $data : null;
+    }
+
     private static function summarize(array $m, string $zipPath): array
     {
         $exists = is_file($zipPath);
@@ -730,6 +804,9 @@ final class Backup
             'zip_sha256' => (string) ($m['zip_sha256'] ?? ''),
             'app_version' => (string) ($m['app_version'] ?? ''),
             'schema_version' => (string) ($m['schema_version'] ?? ''),
+            'purpose' => ($m['purpose'] ?? 'manual') === 'pre_restore' ? 'pre_restore' : 'manual',
+            'counts' => is_array($m['counts'] ?? null) ? $m['counts'] : [],
+            'storage' => is_array($m['storage'] ?? null) ? $m['storage'] : [],
             'path' => $zipPath,
         ];
     }
@@ -800,8 +877,18 @@ TXT
 TXT;
 
         $time = (string) ($m['created_at'] ?? gmdate('c'));
+        // 图床启用时补一段说明：opt 档本地有全套，all 档真的缺图，两种说法不能混
+        $storageNote = '';
+        try {
+            $note = \Core\Storage::backupNote();
+            if ($note !== '') {
+                $storageNote = "\n六、对象存储\n  " . $note . "\n";
+            }
+        } catch (\Throwable $e) {
+            $storageNote = '';
+        }
 
-        return <<<TXT
+        $guide = <<<TXT
 叙核 NucTalk 完整备份包
 
 生成时间：{$time}（UTC）
@@ -815,6 +902,12 @@ TXT;
 --------------------------------------------------------------------
 一、恢复前必读
 --------------------------------------------------------------------
+0. 后台「维护工具 → 备份管理」支持一键恢复（需创始人或被授予 system.restore 的账号，
+   确认时要再输一次登录密码）：开始前会自动为当前站点生成一份回滚点，再把数据库与
+   data/uploads/ 附件整体换回备份时点；失败自动回滚。恢复期间站点进入维护，恢复后
+   全站用户（包括管理员）需要用备份时点的密码重新登录。
+   换主机 / 换库名 / 换数据库账号也能用（SQL 不带库名与账号）；跨驱动、表前缀不同、
+   账号缺少建表权限会被拦截。本段只作说明，也可以按下面步骤手工恢复。
 1. 恢复是不可逆操作，先把当前站点的数据库与 data/config.php 再备份一份。
 2. 尽量用「同版本或更高版本」的程序恢复，不做跨版本恢复承诺。
 3. 恢复完如果页面报错，先去后台看错误日志或 data/logs/app-*.log。
@@ -836,6 +929,8 @@ TXT;
 五、安全提醒
   备份包等于整站数据，下载到本地后请及时删除服务器上的副本。
 TXT;
+
+        return $guide . $storageNote;
     }
 
     private static function humanSize(int $bytes): string

@@ -86,6 +86,35 @@ $probe = $dbPath !== '' && is_file($dbPath)
 // 风险清单要按数据库类型分别写：SQLite 是「库文件本身被下载」，
 // MySQL 的库不在 data/ 里，泄露的是凭据、备份快照和附件，性质不同。
 $isSqlite = (string) ($GLOBALS['config']['db']['driver'] ?? 'mysql') === 'sqlite';
+
+// 地址与子目录前缀：探测路径要按站点真实访问地址展示，规则也要带上前缀，
+// 否则装在 /bbs 这类子目录的站点把「/data/」规则发给主机商也拦不住自己的 data/。
+$basePath = rtrim((string) ($GLOBALS['config']['app']['base_url'] ?? ''), '/');
+$hostName = (string) ($_SERVER['HTTP_HOST'] ?? '你的域名');
+$scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+$probePath = $basePath . '/' . ltrim($probe, '/');
+$probeUrl = $scheme . '://' . $hostName . $probePath;
+$siteUrl = $scheme . '://' . $hostName . ($basePath !== '' ? $basePath . '/' : '/');
+
+// 可直接复制给主机商客服的工单说明：包含实测地址、Nginx 规则、Caddy 写法与验证方式。
+// 虚拟主机用户没有 server{} 权限，往往只能靠这段话让客服代配。
+$denyRules = 'location ^~ ' . $basePath . '/data/ { deny all; return 404; }' . "\n"
+    . 'location ~ ^' . $basePath . '/(core|app|views)/ { deny all; return 404; }' . "\n"
+    . 'location ~ /\. { deny all; return 404; }';
+$hostTicket = <<<TXT
+你好，我的网站 {$siteUrl} 用的是 Nginx，程序的 data/ 目录现在可以被直接下载，请帮我加一条禁止访问的规则。
+
+实测：访问 {$probeUrl} 返回 200（正常应当返回 403 或 404）。
+这个目录里是数据库、备份快照、上传附件和配置文件，不能对公网开放。
+
+请在站点对应的 server { } 里加入下面几行（如果站装在子目录，路径前缀已按实际目录写好）：
+
+{$denyRules}
+
+如果用的是 Caddy，等价写法是：respond {$basePath}/data/* 404
+
+加完麻烦访问 {$probeUrl} 确认返回 403 或 404（不是 200）。如果面板里有「目录保护 / 密码保护目录 / 禁止访问目录」功能，也可以用那个，效果一样。谢谢。
+TXT;
 ?>
 <section class="panel">
   <div class="panel-head">
@@ -106,12 +135,17 @@ $isSqlite = (string) ($GLOBALS['config']['db']['driver'] ?? 'mysql') === 'sqlite
       </div>
     <?php endif ?>
   </div>
+  <div class="dg-about">
+    <div><b>这项检查在测什么</b><span>用不带内容的 HEAD 请求访问 <code><?= Util::e($probePath) ?></code>（路径取自 config.php 里的真实库文件名，不会下载文件）。返回 403 / 404 表示已被服务器拦住；返回 200 表示 <code>data/</code> 被当成普通静态目录，知道文件名的人就能直接下载。</span></div>
+    <div><b>为什么必须管</b><span><code>data/</code> 存放数据库、<code>config.php</code>、备份快照、上传附件和日志。Apache / IIS 会读包内的 <code>.htaccess</code> / <code>web.config</code>；<b>Nginx 和 Caddy 不读这两个文件</b>，漏配规则就只能手工补。</span></div>
+    <div><b>虚拟主机、改不了 Nginx？</b><span>检测出危险时，下方有一段可以直接复制发给主机商客服的说明（含实测地址、Nginx 规则和验证方法）；也可以先在主机面板切到 Apache / LiteSpeed，或找面板里的「目录保护」功能。</span></div>
+  </div>
   <div id="dg-fix" class="dg-fix" hidden>
     <div class="dg-hd">
       <span class="dg-flag">危险</span>
       <div class="dg-hd-tx">
         <b>服务器把 <code>data/</code> 当成了普通静态目录</b>
-        <span>本页实测 <code>/<?= Util::e($probe) ?></code> 返回 <b>200</b>——知道文件名就能直接下载，不需要登录。</span>
+        <span>本页实测 <code><?= Util::e($probePath) ?></code> 返回 <b>200</b>——知道文件名就能直接下载，不需要登录。</span>
       </div>
     </div>
 
@@ -147,11 +181,22 @@ $isSqlite = (string) ($GLOBALS['config']['db']['driver'] ?? 'mysql') === 'sqlite
     <div class="dg-sec">
       <h3>标准修法<span class="dg-hint">有服务器配置权限时，加完刷新本页复检</span></h3>
       <pre class="dg-code"># Nginx（放在 server { } 里）
-location ^~ /data/ { deny all; }
+location ^~ <?= Util::e($basePath) ?>/data/ { deny all; return 404; }
+location ~ ^<?= Util::e($basePath) ?>/(core|app|views)/ { deny all; return 404; }
+location ~ /\. { deny all; return 404; }
 
 # Caddy（Caddyfile）
-respond /data/* 404</pre>
+respond <?= Util::e($basePath) ?>/data/* 404</pre>
       <p class="dg-tip">Apache：包内 <code>data/.htaccess</code> 已写好，需站点开启 <code>AllowOverride</code>（至少 FileInfo）。IIS：用包内 <code>data/web.config</code>，首次访问会自动补写。</p>
+    </div>
+
+    <div class="dg-sec">
+      <h3>虚拟主机改不了 Nginx？复制这段发给主机商<span class="dg-hint">已按本站地址与真实探测路径填好，客服照抄即可</span></h3>
+      <textarea class="dg-ticket" id="dg-host-ticket" rows="13" readonly><?= Util::e($hostTicket) ?></textarea>
+      <p class="dg-ticket-act">
+        <button type="button" class="btn btn-sm btn-primary" id="dg-ticket-copy">复制给主机商的说明</button>
+        <span class="small muted">主机面板里有「目录保护 / 密码保护目录 / 禁止访问目录」的，也可以自己点那个；能切 Web 服务器到 Apache / LiteSpeed 的主机，切过去包内 <code>.htaccess</code> 就会生效。</span>
+      </p>
     </div>
 
     <div class="dg-sec">
@@ -188,5 +233,23 @@ respond /data/* 404</pre>
   }).catch(function () {
     set('检测未完成，请手动确认', '#8A6D3B', false);
   });
+
+  // 复制给主机商的说明：优先用剪贴板 API，被拦或非 HTTPS 时退回选中 + execCommand
+  var copyBtn = document.getElementById('dg-ticket-copy');
+  var ticket = document.getElementById('dg-host-ticket');
+  if (copyBtn && ticket) {
+    copyBtn.addEventListener('click', function () {
+      var done = function () { copyBtn.textContent = '已复制，粘贴给主机商即可'; };
+      ticket.focus();
+      ticket.select();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ticket.value).then(done, function () {
+          try { document.execCommand('copy'); done(); } catch (e) { /* 留给用户手动 Ctrl+C */ }
+        });
+      } else {
+        try { document.execCommand('copy'); done(); } catch (e) { /* 同上 */ }
+      }
+    });
+  }
 })();
 </script>

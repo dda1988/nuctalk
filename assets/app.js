@@ -122,6 +122,12 @@
 
   function inlineEl(n) {
     var tag = n.nodeName;
+    // 兜底：隐藏块万一处在行内位置（旧数据/粘贴进来的结构），也按块序列化，
+    // 不能让它落到最后的 inline() 里变成普通文字。
+    if (n.hasAttribute && n.hasAttribute('data-md-hide')) {
+      var hb = childrenMd(n);
+      return hb ? '[hide]\n' + hb + '\n[/hide]' : '';
+    }
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'BUTTON' || tag === 'INPUT') return '';
     if (tag === 'BR') return '\n';
     if (tag === 'B' || tag === 'STRONG') return wrapMd('**', inline(n));
@@ -295,6 +301,12 @@
       var inner = node.querySelector('pre') || node;
       return blockMd(inner);
     }
+    if (node.hasAttribute && node.hasAttribute('data-md-hide')) {
+      // 回复可见段：内容按块序列化，整体还原成 [hide]…[/hide]。
+      // 空段（只放了一个占位 <br>）输出空串，免得提交一堆空标记。
+      var hideBody = childrenMd(node);
+      return hideBody ? '[hide]\n' + hideBody + '\n[/hide]' : '';
+    }
     if (tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'H5' || tag === 'H6') {
       var lv = Math.min(3, parseInt(tag.charAt(1), 10));
       var ht = inline(node).trim();
@@ -317,7 +329,12 @@
     }
     if (tag === 'HR') return '---';
     if (tag === 'TABLE') return tableMd(node);
-    // P / DIV / 其它块：按行内处理；纯 <br> 的空块返回空串（不产生多余空行）
+    // P / DIV / 其它块：默认按行内处理；但里面若还嵌着块级结构（旧数据里
+    // div 套 div 的隐藏块、浏览器挪进来的列表/代码块），inline() 会把整段
+    // 当普通文字输出，[hide] 标记随之消失 —— 这种按块递归一次。
+    if (node.querySelector && node.querySelector('[data-md-hide],table,pre,ul,ol,blockquote,h1,h2,h3,h4,h5,h6')) {
+      return childrenMd(node);
+    }
     return inline(node).trim();
   }
 
@@ -373,6 +390,10 @@
     // 关掉 CSS 式加粗，让 execCommand 产出 <b> 而不是 style="font-weight:bold"，
     // 这样序列化器只需处理语义标签
     try { doc.execCommand('styleWithCSS', false, false); } catch (e) { /* 老浏览器忽略 */ }
+    // 段落分隔符固定用 <p>：Chrome 在 contenteditable 里默认回车产生 <div>，
+    // 而服务端回填的正文全是 <p>。两套结构混在一起时，「回复可见」块会被嵌进
+    // <div> 里，序列化器认不出（div 套 div 被当成行内文本），标记就丢了。
+    try { doc.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) { /* 同上 */ }
 
     function updateCount() {
       if (count) count.textContent = (rich.innerText || '').replace(/\s/g, '').length;
@@ -443,6 +464,8 @@
 
     var urlPop = root.querySelector('[data-urlpop]');
     var urlInput = root.querySelector('[data-urlinput]');
+    var imgurlPop = root.querySelector('[data-imgurlpop]');
+    var imgurlInput = root.querySelector('[data-imgurlinput]');
     var colorPop = root.querySelector('[data-colorpop]');
     var colorWrap = root.querySelector('[data-colorwrap]');
     var colorSwatch = root.querySelector('[data-colorswatch]');
@@ -453,6 +476,7 @@
     var tableLabel = root.querySelector('[data-tablelabel]');
 
     function closeUrlPop() { if (urlPop) urlPop.classList.remove('on'); }
+    function closeImgurlPop() { if (imgurlPop) imgurlPop.classList.remove('on'); }
     function closeColorPop() { if (colorPop) colorPop.classList.remove('on'); }
     function closeTablePop() {
       if (tablePop) tablePop.classList.remove('on');
@@ -512,6 +536,63 @@
       try { cur = (doc.queryCommandValue('formatBlock') || '').toLowerCase(); } catch (e) { cur = ''; }
       doc.execCommand('formatBlock', false, cur === tag ? '<p>' : '<' + tag + '>');
       updateCount();
+    }
+
+    /**
+     * 回复可见块：把选中内容包进 [data-md-hide]，已在块内则取消。
+     *
+     * 不塞进 <p>：p 里不能有 div，浏览器会自动拆包，序列化时就乱了。
+     * 所以新块插在当前段落的后面，光标直接落进新块里继续写。
+     */
+    function toggleHide() {
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var range = sel.getRangeAt(0);
+      var start = range.startContainer;
+      var el = start.nodeType === 1 ? start : start.parentNode;
+      var cur = el && el.closest ? el.closest('[data-md-hide]') : null;
+      if (cur && rich.contains(cur)) {
+        var parent = cur.parentNode;
+        while (cur.firstChild) parent.insertBefore(cur.firstChild, cur);
+        parent.removeChild(cur);
+        updateCount();
+        syncSrc();
+        toast('已取消回复可见', 'ok');
+        return;
+      }
+      var box = doc.createElement('div');
+      box.setAttribute('data-md-hide', '1');
+      if (range.collapsed) {
+        box.innerHTML = '<p><br></p>';
+      } else {
+        box.appendChild(range.extractContents());
+      }
+      /*
+       * 只把块插成 rich 的「直接子级」，绝不 range.insertNode()。
+       * Chrome 的回车段落常常是 <div>，insertNode 会插进那个 div 里，
+       * 变成 <div><div data-md-hide>…</div></div>；序列化器对外层 div 走
+       * inline()，内层整段（连同 [hide] 标记）就被当成普通文字吃掉了 ——
+       * 表现就是「设置了回复可见，发出去却没有标记」。
+       * 这里从光标位置往上爬到 rich 的直接子元素，插在它后面，结构永远是平的。
+       */
+      var top = el;
+      while (top && top !== rich && top.parentNode !== rich) {
+        top = top.parentNode;
+      }
+      if (!top || top === rich || !rich.contains(top)) {
+        rich.appendChild(box);
+      } else {
+        rich.insertBefore(box, top.nextSibling);
+      }
+      var r2 = doc.createRange();
+      r2.selectNodeContents(box);
+      r2.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(r2);
+      updateCount();
+      syncSrc();
+      // 有反馈才知道点中了：空块上只有虚线框，用户容易怀疑「到底加没加」
+      toast('已插入回复可见区 · 写在这里的内容回复后可见', 'ok');
     }
 
     /** 插入表格：首行固定为表头，后续行是数据；末尾留空段落方便继续写正文 */
@@ -599,6 +680,7 @@
         case 'h2': toggleBlock('h2'); break;
         case 'quote': toggleBlock('blockquote'); break;
         case 'code': toggleBlock('pre'); break;
+        case 'hide': toggleHide(); break;
         case 'ul': doc.execCommand('insertUnorderedList'); break;
         case 'ol': doc.execCommand('insertOrderedList'); break;
         case 'table':
@@ -633,21 +715,12 @@
           break;
         case 'link':
           saveRange();
+          closeImgurlPop();
           if (urlPop) {
             urlPop.classList.add('on');
             placePop(urlPop);
             if (urlInput) { urlInput.value = 'https://'; urlInput.focus(); urlInput.select(); }
           }
-          break;
-        case 'image':
-          saveRange();
-          var imgInput = root.querySelector('[data-image-file]');
-          if (imgInput) imgInput.click();
-          break;
-        case 'attach':
-          saveRange();
-          var fileInput = root.querySelector('[data-attach-file]');
-          if (fileInput) fileInput.click();
           break;
         case 'emoji':
           var pop = root.querySelector('[data-emoji]');
@@ -683,6 +756,70 @@
         if (ev.key === 'Escape') closeUrlPop();
       });
     }
+
+    /* 外链图片：工具栏按钮和编辑区底部的「外链图片」都走这个弹层。
+     * 只校验协议（http/https），不预加载图片 —— 有些图床禁止跨站引用，预加载失败会误导用户；
+     * 真正的渲染交给服务端 Markdown，它还会再走一次 safeUrl。 */
+    function openImgurlPop() {
+      saveRange();
+      if (!imgurlPop) return;
+      closeUrlPop();
+      closeColorPop();
+      closeTablePop();
+      imgurlPop.classList.add('on');
+      placePop(imgurlPop);
+      if (imgurlInput) { imgurlInput.focus(); imgurlInput.select(); }
+    }
+
+    function applyImgUrl() {
+      var url = (imgurlInput ? imgurlInput.value : '').trim();
+      if (!url) { closeImgurlPop(); return; }
+      if (/\s/.test(url) || !/^(https?:)?\/\//i.test(url)) {
+        toast('请粘贴以 http:// 或 https:// 开头的图片地址', 'err');
+        if (imgurlInput) imgurlInput.focus();
+        return;
+      }
+      var safe = escHtml(url).replace(/"/g, '&quot;');
+      insertHtml('<img src="' + safe + '" alt="">');
+      closeImgurlPop();
+      updateCount();
+      saveRange();
+      syncSrc();
+      toast('外链图片已插入 · 点图片可调对齐和宽度', 'ok');
+    }
+
+    if (imgurlPop && imgurlInput) {
+      imgurlPop.querySelector('[data-imgurlok]').addEventListener('click', applyImgUrl);
+      var imgurlCancel = imgurlPop.querySelector('[data-imgurlcancel]');
+      if (imgurlCancel) imgurlCancel.addEventListener('click', function () {
+        closeImgurlPop();
+        if (rich) rich.focus();
+      });
+      imgurlInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); applyImgUrl(); }
+        if (ev.key === 'Escape') closeImgurlPop();
+      });
+    }
+
+    // 编辑区底部那个「外链图片」按钮（不是 .tool，单独的打开入口）；再点一次收起
+    root.addEventListener('click', function (ev) {
+      var opener = ev.target.closest ? ev.target.closest('[data-imgurl-open]') : null;
+      if (!opener || !root.contains(opener)) return;
+      ev.preventDefault();
+      if (imgurlPop && imgurlPop.classList.contains('on')) { closeImgurlPop(); return; }
+      openImgurlPop();
+    });
+
+    // 点空白处收起外链图片弹层（和颜色、表格弹层一致）；焦点不在输入框时按 Esc 也收
+    doc.addEventListener('click', function (ev) {
+      if (!imgurlPop || !imgurlPop.classList.contains('on')) return;
+      if (imgurlPop.contains(ev.target)) return;
+      if (ev.target.closest && ev.target.closest('[data-imgurl-open]')) return;
+      closeImgurlPop();
+    });
+    doc.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && imgurlPop && imgurlPop.classList.contains('on')) closeImgurlPop();
+    });
 
     /* 颜色：预设色 + 取色器；点空白处收起 */
     if (colorPop) {
@@ -1713,5 +1850,98 @@
   // 触发 scroll，那时关掉浮层，用户会以为"点了没反应"。
   window.addEventListener('scroll', function () { placeCcPop(ccAnchor, ccPop); }, true);
   window.addEventListener('resize', function () { placeCcPop(ccAnchor, ccPop); });
+
+  /* ------------------------------------------------- 正文图片：页内查看 */
+  /*
+   * 原来的体验：正文图点一下就离开当前页（跳到 attachment.download 或新标签），
+   * 看完还得按后退回来，楼层和阅读位置全丢。
+   *
+   * 现在点图在页内开一层看，不跳转：
+   *   - 图本身是「展示版」（正文默认用缩小后的图），所以放大直接换成 &orig=1 的原图；
+   *   - 右上角留一个「查看原图 / 新标签打开」的出口，想下载或另存的人不至于没路走；
+   *   - Esc、点空白、点 × 都能关；打开时锁滚动，关掉恢复。
+   * 只接管 .markdown-body 里的图，头像、表情、编辑器里的图一律不碰。
+   */
+  var lb = null;
+
+  function lbAllowed(img) {
+    if (!img || img.nodeName !== 'IMG') return false;
+    if (img.closest('[contenteditable="true"]')) return false;
+    if (img.classList.contains('avatar-img') || img.classList.contains('emoji')) return false;
+    if (img.classList.contains('lb-emoji')) return false;
+    return true;
+  }
+
+  /* 原图地址：附件图统一走 &orig=1；外链图本来就是原图 */
+  function lbOrig(img) {
+    var src = img.getAttribute('src') || '';
+    var a = img.closest('a');
+    var href = a ? (a.getAttribute('href') || '') : '';
+    if (src.indexOf('attachment.download') !== -1) {
+      return src.replace(/[&?]orig=1\b/, '').replace(/[&?]opt=1\b/, '')
+                + (src.indexOf('?') === -1 ? '?' : '&') + 'orig=1';
+    }
+    if (href && /\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?|#|$)/i.test(href)) return href;
+    return src;
+  }
+
+  function lbBuild() {
+    var box = doc.createElement('div');
+    box.className = 'nt-lb';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', '查看图片');
+    box.innerHTML = '<div class="nt-lb-stage"><img alt=""></div>'
+      + '<div class="nt-lb-bar">'
+      + '<span class="nt-lb-name"></span>'
+      + '<a class="nt-lb-orig" href="#" target="_blank" rel="noopener">查看原图</a>'
+      + '<button class="nt-lb-x" type="button" aria-label="关闭">×</button>'
+      + '</div>';
+    doc.body.appendChild(box);
+
+    box.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (t.classList.contains('nt-lb') || t.classList.contains('nt-lb-stage')
+          || t.classList.contains('nt-lb-x')) {
+        lbClose();
+      }
+    });
+    return box;
+  }
+
+  function lbOpen(img) {
+    if (!lb) lb = lbBuild();
+    var full = lbOrig(img);
+    var im = lb.querySelector('img');
+    im.setAttribute('src', full);
+    im.setAttribute('alt', img.getAttribute('alt') || '');
+    var name = img.getAttribute('alt') || '';
+    lb.querySelector('.nt-lb-name').textContent = name;
+    lb.querySelector('.nt-lb-orig').setAttribute('href', full);
+    lb.classList.add('on');
+    doc.documentElement.classList.add('nt-lb-open');
+  }
+
+  function lbClose() {
+    if (!lb) return;
+    lb.classList.remove('on');
+    doc.documentElement.classList.remove('nt-lb-open');
+    // 清掉大图，别让一张几 MB 的原图继续占着内存
+    setTimeout(function () {
+      if (!lb.classList.contains('on')) lb.querySelector('img').removeAttribute('src');
+    }, 200);
+  }
+
+  doc.addEventListener('click', function (ev) {
+    var img = ev.target;
+    if (!lbAllowed(img)) return;
+    if (!img.closest('.markdown-body')) return;
+    ev.preventDefault();
+    lbOpen(img);
+  });
+
+  doc.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && lb && lb.classList.contains('on')) lbClose();
+  });
 
 })();

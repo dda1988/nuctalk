@@ -188,7 +188,8 @@ function adminForums(?array $me, $view): void
             // 注意顺序：修订和附件都依赖 posts，必须在删 posts 之前处理（之前写成之后，结果一条都没删掉）
             $threadIds = array_column(DB::all('SELECT id FROM threads WHERE forum_id = ?', [$id]), 'id');
             $orphanFiles = [];
-            DB::tx(function () use ($id, $threadIds, &$orphanFiles) {
+            $orphanRemote = [];
+            DB::tx(function () use ($id, $threadIds, &$orphanFiles, &$orphanRemote) {
                 if ($threadIds) {
                     $ph = implode(',', array_fill(0, count($threadIds), '?'));
                     $postIds = array_column(DB::all("SELECT id FROM posts WHERE thread_id IN ($ph)", $threadIds), 'id');
@@ -199,6 +200,15 @@ function adminForums(?array $me, $view): void
                             DB::all("SELECT storage_key FROM attachments WHERE post_id IN ($pp)", $postIds),
                             'storage_key'
                         );
+                        // 云端副本同理：先记候选 key，提交后通知插件复核引用再删对象
+                        foreach (DB::all("SELECT remote_key, remote_opt_key FROM attachments WHERE post_id IN ($pp)", $postIds) as $rk) {
+                            if (! empty($rk['remote_key'])) {
+                                $orphanRemote[] = (string) $rk['remote_key'];
+                            }
+                            if (! empty($rk['remote_opt_key'])) {
+                                $orphanRemote[] = (string) $rk['remote_opt_key'];
+                            }
+                        }
                         DB::run("DELETE FROM attachments WHERE post_id IN ($pp)", $postIds);
                         DB::run("DELETE FROM post_revisions WHERE post_id IN ($pp)", $postIds);
                     }
@@ -230,6 +240,8 @@ function adminForums(?array $me, $view): void
                     }
                 }
             }
+            // 云端副本：本地清完再通知插件。插件会自己复核引用计数（秒传去重下可能还有别的帖子在用）
+            \App\Attachment::firePurge($orphanRemote);
             \App\User::audit((int) $me['id'], 'forum.delete', 'forum', $id);
             Util::flash('版块及其全部内容已删除');
             Util::redirect('index.php?r=admin.forums');
@@ -1292,9 +1304,14 @@ function adminMaintenance(?array $me, $view): void
     foreach ($backups as $b) {
         $backupTotal += (int) $b['size'];
     }
+    // 一键恢复的入口数据：权限、最近恢复记录、收件目录清单
+    $canRestore = \Core\Perm::can($me, 'system.restore');
+    $restoreHistory = \App\Restore::history();
+    $restoreInbox = $canRestore ? \App\Restore::inboxFiles() : [];
     $view->adminPage(
         'admin/maintenance',
-        compact('result', 'env', 'counts', 'att', 'backups', 'backupTotal', 'checks', 'missing', 'recentErrors'),
+        compact('result', 'env', 'counts', 'att', 'backups', 'backupTotal', 'checks', 'missing', 'recentErrors',
+            'canRestore', 'restoreHistory', 'restoreInbox'),
         '维护工具'
     );
 }

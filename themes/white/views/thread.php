@@ -419,7 +419,9 @@ $logLabel = [
           // 本楼附件：正文里没引用到的才列出来，避免和正文中的图片重复
           $looseAtts = [];
           foreach (($attByPost[(int) $p['id']] ?? []) as $a) {
-              if (! str_contains((string) $p['content_html'], 'id=' . (int) $a['id'] . '"')) {
+              // 用处理前的 HTML 判断：隐藏段被换成提示框之后，段内的图会「看起来没被引用」，
+              // 于是被当成松散附件列到正文外面 —— 图本身就这么漏出去了。
+              if (! str_contains((string) ($p['content_html_raw'] ?? $p['content_html']), 'id=' . (int) $a['id'] . '"')) {
                   $looseAtts[] = $a;
               }
           }

@@ -34,7 +34,7 @@ $form = $form ?? [];
       if ($qp && (int) $qp['thread_id'] === (int) $thread['id']) {
           $quotePost = $qp;
           $quotePost['author'] = (string) (\Core\DB::scalar(
-              'SELECT username FROM users WHERE id = ?', [(int) $qp['user_id']]
+              'SELECT CASE WHEN status = \'deleted\' THEN \'已注销用户\' ELSE username END FROM users WHERE id = ?', [(int) $qp['user_id']]
           ) ?? '');
       } else {
           $quoteId = 0;

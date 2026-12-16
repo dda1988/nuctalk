@@ -111,7 +111,12 @@ final class SchemaExtra
                 opt_mime VARCHAR(128) DEFAULT NULL,
                 opt_size {$int} DEFAULT NULL,
                 opt_width INTEGER DEFAULT NULL,
-                opt_height INTEGER DEFAULT NULL
+                opt_height INTEGER DEFAULT NULL,
+                storage_driver VARCHAR(16) DEFAULT NULL,
+                remote_key VARCHAR(191) DEFAULT NULL,
+                remote_opt_key VARCHAR(191) DEFAULT NULL,
+                remote_state VARCHAR(12) DEFAULT NULL,
+                remote_at {$ts} DEFAULT NULL
             ){$engine}",
 
             "CREATE TABLE IF NOT EXISTS {$T('tags')} (
