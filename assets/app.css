@@ -182,7 +182,8 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
   background:#fff;color:var(--text);line-height:1}
 .btn:hover{border-color:var(--brand);color:var(--brand);text-decoration:none;background:var(--brand-l)}
 .btn-primary{background:var(--brand);border-color:var(--brand-d);color:#fff}
-.btn-primary:hover{background:var(--brand-d);border-color:var(--brand-d);color:#fff}
+.btn-primary:visited{color:#fff}
+.btn-primary:hover,.btn-primary:active,.btn-primary:focus{background:var(--brand-d);border-color:var(--brand-d);color:#fff}
 .btn-ghost{background:#fff;border-color:var(--line);color:var(--text)}
 .btn-ghost:hover{background:var(--brand-l)}
 .btn-sm{height:26px;padding:0 9px;font-size:12px}
@@ -247,14 +248,18 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
 .fhead .fmain,.fhead .flast{color:var(--muted);font-weight:500}
 .fhead .fstat span{color:var(--muted);font-weight:500;font-size:11.5px;text-align:center}
 .fgap{width:26px;flex:none}
-.ficon{width:26px;height:26px;flex:none;display:block;line-height:0}
+.ficon{width:26px;height:26px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:5px;background:var(--brand-l);line-height:0}
+/* 版块图标随主题配色：.ico 用 mask 取字形（mask 版 SVG 只留前景、没有底色），
+   前景色 = --brand，底 = --brand-l，切换青竹/暖阳/素白时自动跟着变 */
+.ficon .ico,.fg-ico .ico{width:18px;height:18px;display:block;background:var(--brand);
+  -webkit-mask:var(--ico) center/contain no-repeat;mask:var(--ico) center/contain no-repeat}
 .ficon img{width:26px;height:26px;border-radius:5px;display:block}
 .fmain{flex:1;min-width:0}
-.fname{font-size:13.5px;font-weight:600;color:#1F4E79;display:inline-block;line-height:1.5}
+.fname{font-size:13.5px;font-weight:600;color:var(--link);display:inline-block;line-height:1.5}
 .fname:hover{color:var(--brand);text-decoration:underline}
 .fdesc{font-size:11.5px;color:var(--muted);line-height:1.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fsub{font-size:11.5px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.fsub-lab{background:var(--brand-l);color:var(--brand);border:1px solid #D3E1F4;border-radius:2px;padding:0 5px;font-size:10.5px}
+.fsub-lab{background:var(--brand-l);color:var(--brand);border:1px solid var(--soft);border-radius:2px;padding:0 5px;font-size:10.5px}
 .fsub a{color:var(--link)}
 .fmeta{font-size:11px;color:var(--faint);margin-top:1px;display:none}
 .fstat{width:204px;flex:none;display:flex;text-align:center}
@@ -280,10 +285,10 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
 .fg-item{position:relative;display:flex;gap:10px;padding:11px 12px;border:1px solid var(--soft);border-radius:var(--r);
   background:#fff;text-decoration:none;transition:border-color .15s,box-shadow .15s}
 .fg-item:hover{border-color:#C9DBF2;box-shadow:0 1px 4px rgba(31,78,121,.08);text-decoration:none}
-.fg-ico{flex:none;width:26px;height:26px;line-height:0}
+.fg-ico{flex:none;width:26px;height:26px;line-height:0;display:inline-flex;align-items:center;justify-content:center;border-radius:5px;background:var(--brand-l)}
 .fg-ico img{width:26px;height:26px;border-radius:5px;display:block}
 .fg-body{min-width:0;display:flex;flex-direction:column;gap:1px}
-.fg-name{font-size:13.5px;font-weight:600;color:#1F4E79;line-height:1.45;text-decoration:none;
+.fg-name{font-size:13.5px;font-weight:600;color:var(--link);line-height:1.45;text-decoration:none;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 卡片整块可点：版块名撑一个覆盖层，版主链接 z-index 更高以免被盖住 */
 .fg-name.fg-stretch::after{content:"";position:absolute;inset:0;z-index:1}
@@ -324,7 +329,7 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
    跟字形的视觉中心差着 2px，放大字号后一眼就能看出歪。改成 flex 后
    由 align-items:center 直接按盒子居中，跟字号无关。 */
 .tbar h1{display:flex;flex-wrap:wrap;align-items:center;gap:0;
-  font-size:21px;font-weight:600;line-height:1.4;color:#16375C;word-break:break-word}
+  font-size:21px;font-weight:600;line-height:1.4;color:var(--link);word-break:break-word}
 .tbar h1>.tbadge{margin-right:9px}
 .tbar h1.hi-red{color:var(--hi-red)}
 .tbar h1.hi-blue{color:var(--hi-blue)}
@@ -365,7 +370,7 @@ img.avatar-img{display:block;flex:none;background:#E7EDF6;border-radius:50%;obje
 .tagcloud>a.s4{font-size:17.5px}
 .tagcloud>a.s5{font-size:21px;font-weight:600}
 /* 八色循环：浅底 + 深字 + 同色系边框，悬停只加深底色，不换颜色 */
-.tagcloud>a.c1{color:#1F4E79;background:#EAF2FA;border-color:#D2E2F3}
+.tagcloud>a.c1{color:var(--link);background:var(--brand-l);border-color:var(--soft)}
 .tagcloud>a.c1:hover{background:#DCEAF7;border-color:#B7D2EC}
 .tagcloud>a.c2{color:#0E6E7D;background:#E6F4F6;border-color:#CCE8ED}
 .tagcloud>a.c2:hover{background:#D8EEF2;border-color:#ADDCE5}
@@ -440,7 +445,7 @@ details[open]>.btn-manage .caret{transform:rotate(180deg)}
 .auth-avatar:hover .avatar-img{box-shadow:0 0 0 3px var(--brand-l)}
 .auth-info{width:100%;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px}
 .auth-name-row{display:flex;align-items:center;justify-content:center;gap:3px;max-width:100%;min-width:0}
-.auth-name{display:block;min-width:0;font-size:13.5px;font-weight:700;color:#1F4E79;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.auth-name{display:block;min-width:0;font-size:13.5px;font-weight:700;color:var(--link);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .auth-name:hover{color:var(--brand)}
 /* 性别徽章：16px 小圆角框（个人主页 20px，由 --gi 控制），浅底同色描边。
    vertical-align 用 middle 而不是固定像素——它要同时贴在 13.5px 的帖子用户名
@@ -628,7 +633,7 @@ a.act{text-decoration:none}
   outline:none;background:#fff;overflow-y:auto;word-break:break-word}
 .editor-rich:empty::before{content:attr(data-ph);color:var(--faint);pointer-events:none}
 .editor-rich p{margin:0 0 10px}
-.editor-rich h1,.editor-rich h2,.editor-rich h3{font-weight:600;color:#16375C;margin:14px 0 8px;line-height:1.5}
+.editor-rich h1,.editor-rich h2,.editor-rich h3{font-weight:600;color:var(--link);margin:14px 0 8px;line-height:1.5}
 .editor-rich h1{font-size:18px}.editor-rich h2{font-size:16px}.editor-rich h3{font-size:14.5px}
 .editor-rich ul,.editor-rich ol{margin:0 0 10px;padding-left:22px}
 .editor-rich blockquote{margin:0 0 10px;padding:7px 12px;border-left:3px solid var(--line);
@@ -779,7 +784,7 @@ input[type=range]{padding:0;border:none;background:none}
 .conv-item.unread>a{background:#F4F8FE}
 .conv-main{flex:1;min-width:0}
 .conv-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
-.conv-top b{font-size:13px;color:#1F4E79;font-weight:600}
+.conv-top b{font-size:13px;color:var(--link);font-weight:600}
 .conv-preview{display:block;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
 .conv-preview em{font-style:normal;color:var(--faint)}
 .conv-badge{flex:none;min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 5px;
@@ -788,7 +793,7 @@ input[type=range]{padding:0;border:none;background:none}
 .msg-panel{overflow:hidden}
 .msg-head{display:flex;align-items:center;gap:10px;padding:9px 14px;
   background:var(--subtle);border-bottom:1px solid var(--soft)}
-.msg-peer{font-size:13px;font-weight:600;color:#1F4E79}
+.msg-peer{font-size:13px;font-weight:600;color:var(--link)}
 .msg-body{padding:14px;display:flex;flex-direction:column;gap:12px;min-height:220px;background:var(--alt)}
 .msg-empty{text-align:center;color:var(--faint);font-size:12.5px;padding:40px 0}
 .bubble-row{display:flex;align-items:flex-start;gap:8px}
@@ -871,7 +876,7 @@ input[type=range]{padding:0;border:none;background:none}
 .markdown-body>:first-child{margin-top:0}
 .markdown-body>:last-child{margin-bottom:0}
 .markdown-body p{margin:0 0 10px}
-.markdown-body h1,.markdown-body h2,.markdown-body h3,.markdown-body h4{font-weight:600;color:#16375C;line-height:1.5;margin:16px 0 8px}
+.markdown-body h1,.markdown-body h2,.markdown-body h3,.markdown-body h4{font-weight:600;color:var(--link);line-height:1.5;margin:16px 0 8px}
 .markdown-body h1{font-size:19px}.markdown-body h2{font-size:17px}
 .markdown-body h3{font-size:15px}.markdown-body h4{font-size:14px}
 .markdown-body ul,.markdown-body ol{margin:0 0 10px;padding-left:22px}
@@ -1202,7 +1207,7 @@ html.nt-lb-open{overflow:hidden}
 .compose-forums{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px}
 .compose-forum{display:block;border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;background:#fff;color:inherit}
 .compose-forum:hover{border-color:var(--brand);background:var(--brand-l);text-decoration:none}
-.compose-forum strong{display:block;font-size:13px;color:#1F4E79}
+.compose-forum strong{display:block;font-size:13px;color:var(--link)}
 .compose-forum .muted{font-size:11.5px;display:block;margin-top:2px}
 
 /* 错误页 */

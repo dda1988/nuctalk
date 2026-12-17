@@ -1,5 +1,8 @@
 /* 叙核主题：经典蓝（浅色）— 默认主色，与 app.css 一致 */
 :root{
-  --brand:#2b6cb0; --brand-dark:#245582; --brand-light:#ebf3fb;
-  --bg:#f5f7fa; --border:#dfe4ea;
+  /* 变量名与 assets/app.css 对齐（--brand-d / --brand-l / --line / --soft …），
+     以前写的 --brand-dark/--brand-light/--border 在 app.css 里没人用，等于只换了主色 */
+  --brand:#4F72A8; --brand-d:#44648F; --brand-l:#E8F0FA;
+  --link:#1F4E79; --soft:#DDE4EE;
+  --bg:#E9EEF6; --line:#B9C9DE; --subtle:#F1F4F9; --hover:#EEF3FA; --alt:#FAFBFD;
 }

@@ -260,7 +260,8 @@ $moveForm = static function (string $id, bool $up, bool $down, string $what): st
           </div>
 
           <div class="field">
-            <span>本版版主<em>只列角色为「版主」的成员；本版版主不受上面的禁止访问限制</em></span>
+            <span>本版版主<em>版主、管理员、创始人都可被任命（挂名不改变管理员权限）；本版版主不受上面的禁止访问限制</em></span>
+            <?php $roleTag = ['moderator' => '版主', 'admin' => '管理员', 'founder' => '创始人']; ?>
             <?php if (! empty($moderatorUsers)): ?>
               <div class="check-groups">
                 <?php foreach ($moderatorUsers as $mu): ?>
@@ -268,12 +269,14 @@ $moveForm = static function (string $id, bool $up, bool $down, string $what): st
                     <input type="checkbox" name="moderators[]" value="<?= (int) $mu['id'] ?>"
                       <?= in_array((int) $mu['id'], $moderatorIds, true) ? 'checked' : '' ?>>
                     <?= Util::e((string) $mu['username']) ?>
+                    <?php $muRole = (string) ($mu['role'] ?? 'moderator'); ?>
+                    <?php if ($muRole !== 'moderator'): ?><span class="faint small">（<?= Util::e($roleTag[$muRole] ?? $muRole) ?>）</span><?php endif ?>
                     <?php if ((string) $mu['status'] !== 'active'): ?><span class="faint small">（已停用）</span><?php endif ?>
                   </label>
                 <?php endforeach ?>
               </div>
             <?php else: ?>
-              <p class="hint">站内还没有角色为「版主」的成员。先到「用户管理」把成员设为版主，再回来指定本版版主。</p>
+              <p class="hint">站内还没有可任命的成员（版主、管理员或创始人）。先到「用户管理」把成员设为版主，再回来指定本版版主。</p>
             <?php endif ?>
           </div>
         </div>

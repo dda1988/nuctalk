@@ -1,5 +1,6 @@
 /* 叙核主题：青竹（浅色）— 覆盖主色变量 */
 :root{
-  --brand:#2c7a6b; --brand-dark:#206055; --brand-light:#e6f4f1;
-  --bg:#eef4f2; --border:#cfe0dc;
+  --brand:#2c7a6b; --brand-d:#206055; --brand-l:#e6f4f1;
+  --link:#1f5a4d; --soft:#d5e7e2;
+  --bg:#eef4f2; --line:#bfd6d0; --subtle:#e7f0ed; --hover:#e3efeb; --alt:#f4faf8;
 }

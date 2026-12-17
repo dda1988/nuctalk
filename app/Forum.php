@@ -241,14 +241,14 @@ final class Forum
         }
     }
 
-    /** 覆写本版版主名单（只接受角色为版主的用户，管理员/创始人本来就不受限） */
+    /** 覆写本版版主名单。版主、管理员、创始人都可被任命（管理员/创始人挂名不改权限） */
     public static function saveModerators(int $forumId, array $userIds): void
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $userIds), fn ($v) => $v > 0)));
         if ($ids) {
             $ph = implode(',', array_fill(0, count($ids), '?'));
             $ids = array_map('intval', array_column(
-                DB::all("SELECT id FROM users WHERE role = 'moderator' AND id IN ($ph)", $ids),
+                DB::all("SELECT id FROM users WHERE role IN ('moderator','admin','founder') AND id IN ($ph)", $ids),
                 'id'
             ));
         }

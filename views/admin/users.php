@@ -118,7 +118,7 @@ $canManage = static function (array $u) use ($actorRole): bool {
         <?php endif ?>
       </label>
       <label>重置密码 <span class="muted small">留空不改</span>
-        <input type="text" name="new_password" placeholder="至少 6 位，会踢掉所有登录" <?= $locked ? 'disabled' : '' ?>>
+        <input type="text" name="new_password" placeholder="至少 8 位，会踢掉所有登录" <?= $locked ? 'disabled' : '' ?>>
       </label>
     </div>
 

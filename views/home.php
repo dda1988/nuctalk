@@ -89,7 +89,7 @@ foreach ($tree as $c) {
         <?php foreach ($cat['children'] as $f): ?>
           <?php $td = (int) ($todayByForum[(int) $f['id']] ?? 0); ?>
           <div class="fg-item">
-            <span class="fg-ico"><img src="assets/forum-icons/<?= Util::e($iconOf($f)) ?>.svg" width="26" height="26" alt=""></span>
+            <span class="fg-ico"><span class="ico" style="--ico:url('forum-icons/mask/<?= Util::e($iconOf($f)) ?>.svg')" aria-hidden="true"></span></span>
             <span class="fg-body">
               <a class="fg-name fg-stretch" href="index.php?r=forum.view&id=<?= (int) $f['id'] ?>"><?= Util::e($f['name']) ?></a>
               <?php if (! empty($f['description'])): ?>
@@ -116,14 +116,18 @@ foreach ($tree as $c) {
     <?php foreach ($cat['children'] as $f): ?>
       <div class="frow">
         <a class="ficon" href="index.php?r=forum.view&id=<?= (int) $f['id'] ?>" tabindex="-1" aria-hidden="true">
-          <img src="assets/forum-icons/<?= Util::e($iconOf($f)) ?>.svg" width="26" height="26" alt="">
+          <span class="ico" style="--ico:url('forum-icons/mask/<?= Util::e($iconOf($f)) ?>.svg')"></span>
         </a>
         <div class="fmain">
           <a class="fname" href="index.php?r=forum.view&id=<?= (int) $f['id'] ?>"><?= Util::e($f['name']) ?></a>
           <?php if (! empty($f['description'])): ?>
             <div class="fdesc"><?= Util::e($f['description']) ?></div>
           <?php endif ?>
-          <div class="fmeta"><?= (int) $f['thread_count'] ?> 主题 · <?= (int) $f['post_count'] ?> 帖 · 今日 <?= (int) ($todayByForum[(int) $f['id']] ?? 0) ?><?php if (! empty($f['mods'])): ?> · <span class="fmods"><b>版主</b> <?= $modLinks($f['mods']) ?></span><?php endif ?><?php if (! empty($f['last_title'])): ?> · 最后 <?= Util::timeAgo($f['last_post_at']) ?><?php endif ?></div>
+          <div class="fmeta"><?= (int) $f['thread_count'] ?> 主题 · <?= (int) $f['post_count'] ?> 帖 · 今日 <?= (int) ($todayByForum[(int) $f['id']] ?? 0) ?><?php if (! empty($f['last_title'])): ?> · 最后 <?= Util::timeAgo($f['last_post_at']) ?><?php endif ?></div>
+          <?php /* 版主独立成行（与网格模式一致）：.fmeta 在桌面端是隐藏的，版主塞在里面桌面看不到 */ ?>
+          <?php if (! empty($f['mods'])): ?>
+            <div class="fg-mods"><b>版主</b> <?= $modLinks($f['mods']) ?></div>
+          <?php endif ?>
         </div>
         <span class="fstat">
           <span><?= number_format((int) $f['thread_count']) ?></span>

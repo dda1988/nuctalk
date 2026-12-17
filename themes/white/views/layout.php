@@ -141,6 +141,10 @@ $isAdmin = $me && Perm::can($me, 'admin.access');
               <span class="mi"><?= Icon::svg('mail', 14) ?></span>私信
               <?php if ($msgUnread): ?><b class="num"><?= $msgUnread > 99 ? '99+' : $msgUnread ?></b><?php endif ?>
             </a>
+            <!-- 手机端页头的退出按钮被隐藏，这里保留一个入口（铃铛下拉里） -->
+            <a href="index.php?r=user.logout" onclick="return confirm('确定要退出登录吗？')">
+              <span class="mi"><?= Icon::svg('power', 14) ?></span>退出登录
+            </a>
           </div>
         </details>
         <a class="havatar" href="index.php?r=user.profile&id=<?= (int) $me['id'] ?>"

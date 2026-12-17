@@ -56,6 +56,10 @@ $spwdOn = ! empty($u['second_password_enabled']) && trim((string) ($u['second_pa
   <div class="panel-head"><h2>公开资料</h2></div>
   <div class="field-grid">
     <label class="field">
+      <span>邮箱 <em>用于登录、找回密码与通知</em></span>
+      <input type="text" name="email" maxlength="128" inputmode="email" value="<?= Util::e($u['email'] ?? '') ?>" placeholder="name@example.com" autocomplete="email">
+    </label>
+    <label class="field">
       <span>性别</span>
       <select name="gender">
         <?php $g = (string) ($profile['gender'] ?? ''); ?>
@@ -151,7 +155,7 @@ $spwdOn = ! empty($u['second_password_enabled']) && trim((string) ($u['second_pa
     </label>
     <label class="field">
       <span>新密码</span>
-      <input type="password" name="new_password" value="" autocomplete="new-password" spellcheck="false" placeholder="至少 6 位" data-pw-blank>
+      <input type="password" name="new_password" value="" autocomplete="new-password" spellcheck="false" placeholder="至少 8 位" data-pw-blank>
     </label>
     <label class="field">
       <span>确认新密码</span>
@@ -178,9 +182,9 @@ $spwdOn = ! empty($u['second_password_enabled']) && trim((string) ($u['second_pa
   <div class="spwd-box">
     <div class="field-grid">
       <label class="field">
-        <span><?= $spwdOn ? '新的二次验证密码' : '二次验证密码' ?> <em>至少 4 位</em></span>
+        <span><?= $spwdOn ? '新的二次验证密码' : '二次验证密码' ?> <em>至少 6 位</em></span>
         <input type="password" name="second_password" maxlength="32" value="" autocomplete="new-password" spellcheck="false"
-               placeholder="<?= $spwdOn ? '留空表示不改' : '例如 1234、mycat、小明' ?>" data-pw-blank>>
+               placeholder="<?= $spwdOn ? '留空表示不改' : '例如 123456、mycat1、今天也要开心' ?>" data-pw-blank>>
       </label>
       <label class="field">
         <span>再输一次</span>
@@ -189,7 +193,7 @@ $spwdOn = ! empty($u['second_password_enabled']) && trim((string) ($u['second_pa
     </div>
     <ul class="spwd-tips">
       <li>开启后，<b>每次登录</b>会在输完密码后弹窗要求再输这一串，防止密码泄露被人直接登进来。</li>
-      <li>支持<b>纯数字、英文字母或中文</b>，4 位以上都行，比如 <code>1234</code>、<code>mycat</code>、<code>小明爱上网</code>。</li>
+      <li>支持<b>纯数字、英文字母或中文</b>，6 位以上都行，比如 <code>123456</code>、<code>mycat1</code>、<code>今天也要开心</code>。</li>
       <li>它和主密码是两回事：改主密码不会影响它；关闭它也不需要主密码。</li>
       <li>如果忘了，只能联系站点管理员帮忙关闭。</li>
     </ul>

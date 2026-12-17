@@ -37,7 +37,10 @@ if ($gender !== '') $rows['性别'] = $gender;
 if ($showContact && ! empty($u['website'])) $rows['个人主页'] = '<a href="' . Util::e($u['website']) . '" rel="nofollow noopener" target="_blank">' . Util::e(preg_replace('#^https?://#i', '', $u['website'])) . '</a>';
 if ($showContact && ! empty($u['wechat'])) $rows['微信'] = Util::e($u['wechat']);
 if ($showContact && ! empty($u['qq'])) $rows['QQ'] = Util::e($u['qq']);
-if ($canSeeEmail || empty($u['hide_email'])) $rows['邮箱'] = Util::e($u['email']);
+// 邮箱默认隐藏（与建表默认值 hide_email=1 一致）：新用户还没有 user_profiles 行时
+// LEFT JOIN 得到 NULL，不能拿 empty() 当「没设置就公开」——只有明确选了公开（0）才对别人显示。
+$showEmail = $canSeeEmail || (int) ($u['hide_email'] ?? 1) === 0;
+if ($showEmail && trim((string) ($u['email'] ?? '')) !== '') $rows['邮箱'] = Util::e($u['email']);
 
 /** 切换 Tab 的地址，保留用户 id */
 $tabUrl = static fn (string $k): string => 'index.php?r=user.profile&id=' . (int) $u['id'] . '&tab=' . $k;

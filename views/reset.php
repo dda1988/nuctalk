@@ -12,7 +12,7 @@ if (! defined('NUCTALK_ROOT')) {
   <form method="post" action="" autocomplete="off">
     <?= Util::csrfField() ?>
     <input type="hidden" name="token" value="<?= Util::e($token) ?>">
-    <label>新密码<input type="password" name="new_password" value="" minlength="6" required placeholder="至少 6 位" autocomplete="new-password" spellcheck="false" data-pw-blank></label>
+    <label>新密码<input type="password" name="new_password" value="" minlength="8" required placeholder="至少 8 位" autocomplete="new-password" spellcheck="false" data-pw-blank></label>
     <div class="form-actions"><button class="btn btn-primary">重置密码</button></div>
   </form>
   <p class="hint-block">为安全起见，重置主密码时<b>二级验证密码会一并清除</b>，登录不再需要第二道口令；如仍需要，请登录后在「账号设置」里重新开启。所有已登录设备也会退出。</p>

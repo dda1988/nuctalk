@@ -8,9 +8,9 @@ if (! defined('NUCTALK_ROOT')) {
 /** @var array $notes */
 use Core\Util;
 $icons = ['reply' => '回', 'mention' => '@', 'message' => '信', 'quote' => '引', 'like' => '赞', 'system' => '系',
-          'penalty' => '罚', 'event' => '待'];
+          'penalty' => '罚', 'event' => '待', 'mod' => '务'];
 $labels = ['reply' => '回复', 'mention' => '提及', 'message' => '私信', 'quote' => '引用', 'like' => '点赞', 'system' => '系统',
-           'penalty' => '处罚', 'event' => '待办'];
+           'penalty' => '处罚', 'event' => '待办', 'mod' => '版务'];
 ?>
 <div class="page-head">
   <h1>通知</h1>

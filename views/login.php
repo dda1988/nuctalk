@@ -77,7 +77,7 @@ $regOpen = Schema::setting('register.enabled', '1') === '1';
       <input type="hidden" name="spwd_step" value="1">
       <label class="field"><span>二次验证密码</span>
         <input type="password" name="second_password" required autofocus autocomplete="off"
-               placeholder="数字、英文或中文，至少 4 位">
+               placeholder="数字、英文或中文，至少 6 位">
       </label>
       <div class="modal-actions">
         <button class="btn btn-primary">验证并登录</button>

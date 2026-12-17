@@ -146,7 +146,9 @@ final class User
         if (self::usernameTaken($username)) {
             throw new \InvalidArgumentException('用户名已被占用');
         }
-        if (DB::one('SELECT id FROM users WHERE email = ?', [$email])) {
+        // 查重统一大小写不敏感：SQLite 的 = 区分大小写且唯一索引也区分，
+        // 只写 email = ? 会放进 Test@x.com / test@x.com 两个账号（MySQL 默认排序规则则不分）。
+        if (DB::one('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [$email])) {
             throw new \InvalidArgumentException('邮箱已被注册');
         }
 
@@ -233,7 +235,9 @@ final class User
         if (self::usernameTaken($username)) {
             throw new \InvalidArgumentException('用户名已被占用');
         }
-        if (DB::one('SELECT id FROM users WHERE email = ?', [$email])) {
+        // 查重统一大小写不敏感：SQLite 的 = 区分大小写且唯一索引也区分，
+        // 只写 email = ? 会放进 Test@x.com / test@x.com 两个账号（MySQL 默认排序规则则不分）。
+        if (DB::one('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [$email])) {
             throw new \InvalidArgumentException('邮箱已被注册');
         }
 
@@ -414,7 +418,7 @@ final class User
             throw new \InvalidArgumentException('尝试次数过多，请 10 分钟后再试');
         }
 
-        $user = DB::one('SELECT * FROM users WHERE username = ? OR email = ?', [$username, $username]);
+        $user = DB::one('SELECT * FROM users WHERE username = ? OR LOWER(email) = LOWER(?)', [$username, $username]);
         if (! $user || ! Auth::verify($password, $user['password'])) {
             Throttle::hit($throttleKey, 600);
             // 登录失败也留痕：入侵排查时要能还原爆破的时间线（ip_hash 随审计一起记）
@@ -511,6 +515,28 @@ final class User
      */
     public static function updateProfile(int $uid, array $in): void
     {
+        // 邮箱修改：只有前台资料表单提交了 email 字段才处理（其他调用方不带它就不动）。
+        // 用户名不可改，邮箱允许本人改，但格式、长度与唯一性都要校验（唯一索引兜底）。
+        if (array_key_exists('email', $in)) {
+            $email = trim((string) $in['email']);
+            if ($email === '') {
+                throw new \InvalidArgumentException('邮箱不能为空');
+            }
+            if (mb_strlen($email) > 128 || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new \InvalidArgumentException('邮箱格式不正确');
+            }
+            $curEmail = (string) DB::scalar('SELECT email FROM users WHERE id = ?', [$uid]);
+            if (strcasecmp($email, $curEmail) !== 0) {
+                $dup = DB::scalar('SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?', [$email, $uid]);
+                if ($dup) {
+                    throw new \InvalidArgumentException('邮箱已被其他账号使用');
+                }
+                DB::run('UPDATE users SET email = ?, updated_at = ? WHERE id = ?',
+                    [$email, gmdate('Y-m-d H:i:s'), $uid]);
+                self::audit($uid, 'user.email.change', 'user', $uid);
+            }
+        }
+
         $bio = mb_substr(trim((string) ($in['bio'] ?? '')), 0, 200);
 
         $gender = (string) ($in['gender'] ?? '');
@@ -659,7 +685,7 @@ final class User
      */
     public static function requestPasswordReset(string $email): string
     {
-        $user = DB::one('SELECT id, username, email FROM users WHERE email = ?', [$email]);
+        $user = DB::one('SELECT id, username, email FROM users WHERE LOWER(email) = LOWER(?)', [$email]);
         if (! $user) {
             return 'ok';
         }
@@ -742,7 +768,7 @@ final class User
         if (self::usernameTaken($username, $id)) {
             throw new \InvalidArgumentException('用户名已被占用（用户名必须唯一）');
         }
-        $dupMail = DB::scalar('SELECT id FROM users WHERE email = ? AND id <> ?', [$email, $id]);
+        $dupMail = DB::scalar('SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?', [$email, $id]);
         if ($dupMail) {
             throw new \InvalidArgumentException('邮箱已被其他账号使用');
         }

@@ -36,7 +36,7 @@ use Core\Util;
           onsubmit="if(this.new_password.value!==this.new_password_confirm.value){this.new_password_confirm.setCustomValidity('两次输入的密码不一致');this.new_password_confirm.reportValidity();return false;}return true;">
       <?= Util::csrfField() ?>
       <label class="field"><span>新密码</span>
-        <input type="password" name="new_password" value="" required autofocus placeholder="至少 6 位"
+        <input type="password" name="new_password" value="" required autofocus placeholder="至少 8 位"
                autocomplete="new-password" spellcheck="false" data-pw-blank>
       </label>
       <label class="field"><span>确认新密码</span>

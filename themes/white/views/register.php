@@ -30,7 +30,7 @@ if (! defined('NUCTALK_ROOT')) {
                value="<?= Util::e(Util::postStr('email')) ?>">
       </label>
       <label class="field"><span>密码</span>
-        <input type="password" name="password" value="" required placeholder="至少 6 位" autocomplete="new-password" spellcheck="false" data-pw-blank>
+        <input type="password" name="password" value="" required minlength="8" placeholder="至少 8 位" autocomplete="new-password" spellcheck="false" data-pw-blank>
       </label>
       <label class="field"><span>确认密码</span>
         <input type="password" name="password_confirm" value="" required placeholder="再输入一次" autocomplete="new-password" spellcheck="false"

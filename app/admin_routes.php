@@ -273,7 +273,9 @@ function adminForums(?array $me, $view): void
     // null = 未启用发帖组限制；[] = 已启用但没勾任何组（仅管理层可发）
     $postGate = $editId > 0 ? \App\Forum::postGate($editId) : null;
     $moderatorIds = $editId > 0 ? \App\Forum::moderatorIds($editId) : [];
-    $moderatorUsers = DB::all("SELECT id, username, status FROM users WHERE role = 'moderator' ORDER BY username");
+    // 版主候选人：版主、管理员、创始人都可以被任命为某版块版主（挂名）。
+    // 管理员/创始人原本就有全站权限，挂名只影响版块页的版主名单显示，不改变实际权限。
+    $moderatorUsers = DB::all("SELECT id, username, status, role FROM users WHERE role IN ('moderator','admin','founder') ORDER BY CASE role WHEN 'founder' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, username");
     // 列表页的「访问限制」摘要：一次聚合，别在循环里逐个版块查
     $denyCounts = [];
     foreach (DB::all(
@@ -779,14 +781,14 @@ function adminModeration(?array $me, $view): void
                 : ($ok ? '已驳回，作者会收到通知' : '该内容已处理过');
         } elseif ($pid > 0 && in_array($action, ['post-hide', 'post-unhide', 'post-delete'], true)) {
             // 单楼层版务：隐藏 / 恢复 / 删除。首帖跟随主题走，不在这里处理。
-            $post = DB::one('SELECT id, thread_id, floor, is_first, status FROM posts WHERE id = ?', [$pid]);
+            $post = DB::one('SELECT id, thread_id, floor, is_first, status, user_id FROM posts WHERE id = ?', [$pid]);
             if (! $post) Util::abort(404, '楼层不存在');
             if ((int) $post['is_first'] === 1) {
                 Util::flash('主楼请用主题管理里的「删除主题」', 'warn');
                 Util::redirect('index.php?r=thread.view&id=' . (int) $post['thread_id']);
             }
             $tid = (int) $post['thread_id'];
-            $thread = DB::one('SELECT id, forum_id FROM threads WHERE id = ?', [$tid]);
+            $thread = DB::one('SELECT id, forum_id, title FROM threads WHERE id = ?', [$tid]);
             if (! $thread) Util::abort(404, '主题不存在');
             $fid = (int) $thread['forum_id'];
             $backToThread = true;
@@ -821,12 +823,32 @@ function adminModeration(?array $me, $view): void
                 'created_at' => gmdate('Y-m-d H:i:s'),
             ]);
             $logged = true;
+            // 楼层版务通知：隐藏 / 恢复 / 删除后告知楼层作者（操作者本人不通知）
+            $postAuthor = (int) ($post['user_id'] ?? 0);
+            if ($postAuthor > 0 && $postAuthor !== (int) $me['id']) {
+                $postNote = [
+                    'post_hide' => '被版主隐藏',
+                    'post_unhide' => '已恢复显示',
+                    'post_delete' => '被版主删除（移入回收站）',
+                ][$logAction] ?? '';
+                if ($postNote !== '') {
+                    $floorNo = (int) ($post['floor'] ?? 0);
+                    try {
+                        \App\Forum::notify($postAuthor, 'mod', 'thread', $tid, (int) $me['id'],
+                            '你在主题《' . (string) ($thread['title'] ?? '') . '》的回复'
+                            . ($floorNo > 0 ? '（#' . $floorNo . ' 楼）' : '') . $postNote);
+                    } catch (\Throwable $e) {
+                        // 通知失败不影响版务操作本身
+                    }
+                }
+            }
             $redirect = 'index.php?r=thread.view&id=' . $tid . ($action === 'post-delete' ? '' : '#post-' . $pid);
         } elseif ($tid > 0) {
-            $thread = DB::one('SELECT id, forum_id, is_locked, is_pinned, is_featured, highlight, title FROM threads WHERE id = ?', [$tid]);
+            $thread = DB::one('SELECT id, forum_id, is_locked, is_pinned, is_featured, highlight, title, user_id FROM threads WHERE id = ?', [$tid]);
             if (! $thread) Util::abort(404, '主题不存在');
             $fid = (int) $thread['forum_id'];
             $backToThread = true;
+            $moveName = '';
 
             if ($action === 'lock' || $action === 'unlock') {
                 Perm::require($me, 'thread.lock', $fid);
@@ -924,7 +946,8 @@ function adminModeration(?array $me, $view): void
                     // 源版块减、目标版块加：靠重算，不靠 ±1
                     \App\Forum::settleThread($tid, [$fid, $to]);
                     $logAction = 'move';
-                    $done = '主题已移动到「' . (string) $target['name'] . '」';
+                    $moveName = (string) $target['name'];
+                    $done = '主题已移动到「' . $moveName . '」';
                     // 移动后原版块页已看不到它，直接把人送到新位置
                     $redirect = 'index.php?r=thread.view&id=' . $tid;
                     $backToThread = false;
@@ -941,6 +964,34 @@ function adminModeration(?array $me, $view): void
                     'reason' => mb_substr(trim((string) Util::post('reason', '')), 0, 255) ?: null,
                     'created_at' => gmdate('Y-m-d H:i:s'),
                 ]);
+                // 版务操作通知作者：置顶 / 加亮 / 加粗 / 精华 / 锁定 / 移动 / 删除
+                // 通知类型用 mod（「版务」），与系统通知区分；同一主题多条未读会自动合并计数。
+                $author = (int) ($thread['user_id'] ?? 0);
+                if ($author > 0 && $author !== (int) $me['id']) {
+                    $ttl = (string) ($thread['title'] ?? '');
+                    $noteByAction = [
+                        'lock' => '你的主题《' . $ttl . '》已被锁定，暂时不能回复',
+                        'unlock' => '你的主题《' . $ttl . '》已解除锁定，可以继续回复',
+                        'pin' => '你的主题《' . $ttl . '》' . $done,
+                        'unpin' => '你的主题《' . $ttl . '》' . $done,
+                        'feature' => '你的主题《' . $ttl . '》已被设为精华',
+                        'unfeature' => '你的主题《' . $ttl . '》已取消精华',
+                        'highlight' => '你的主题《' . $ttl . '》标题已被加亮',
+                        'unhighlight' => '你的主题《' . $ttl . '》标题已取消加亮',
+                        'bold' => '你的主题《' . $ttl . '》标题已被加粗',
+                        'unbold' => '你的主题《' . $ttl . '》标题已取消加粗',
+                        'delete' => '你的主题《' . $ttl . '》已被删除（移入回收站）',
+                        'move' => '你的主题《' . $ttl . '》已移动到「' . $moveName . '」',
+                    ];
+                    $modNote = $noteByAction[$logAction] ?? '';
+                    if ($modNote !== '') {
+                        try {
+                            \App\Forum::notify($author, 'mod', 'thread', $tid, (int) $me['id'], $modNote);
+                        } catch (\Throwable $e) {
+                            // 通知失败不影响版务操作本身
+                        }
+                    }
+                }
             }
         }
 
