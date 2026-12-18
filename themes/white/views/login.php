@@ -17,13 +17,18 @@ use Core\Util;
 use Core\Captcha;
 use Core\Schema;
 $siteName = Schema::setting('site.name', '叙核 NucTalk');
+$siteLogo = \Core\Branding::url('logo');
 // 关闭注册时不再挂「立即注册」，否则这一行就是个 403 陷阱
 $regOpen = Schema::setting('register.enabled', '1') === '1';
 ?>
 <div class="auth-wrap">
   <div class="auth-card<?= $spwdPending ? ' is-dim' : '' ?>">
     <div class="auth-head">
-      <span class="mark">叙</span>
+      <?php if ($siteLogo !== ''): ?>
+        <img class="auth-logo" src="<?= Util::e($siteLogo) ?>" alt="<?= Util::e($siteName) ?>">
+      <?php else: ?>
+        <span class="mark">叙</span>
+      <?php endif ?>
       <h1>登录</h1>
     </div>
     <p class="auth-sub">欢迎回来，<?= Util::e($siteName) ?> 继续参与讨论。</p>

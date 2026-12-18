@@ -121,19 +121,22 @@ $imgUrlVal = preg_match('/^img-[a-f0-9]{16}\./', $curImage) ? '' : $curImage;
           <select name="auto_src">
             <?php
             $srcCur = (string) $val('auto_src', 'latest');
+            // 旧数据 auto_src=forum 现在等价于「最新发布 + 限定版块」，编辑时归到最新发布
+            if ($srcCur === 'forum') {
+                $srcCur = 'latest';
+            }
             foreach ([
-                'latest' => '最新发布（全站）',
+                'latest' => '最新发布',
                 'hot' => '本周热门（回复×4 + 浏览）',
                 'featured' => '精华主题',
-                'forum' => '指定版块的最新主题',
             ] as $k => $lbl): ?>
               <option value="<?= $k ?>" <?= $srcCur === $k ? 'selected' : '' ?>><?= Util::e($lbl) ?></option>
             <?php endforeach ?>
           </select>
         </label>
-        <label>指定版块 <span class="muted small">只有来源选「指定版块」时生效</span>
+        <label>限定版块 <span class="muted small">只取这个版块的主题，对任何来源都生效；不选 = 全站</span>
           <select name="auto_forum">
-            <option value="0">— 不指定 —</option>
+            <option value="0">— 全站（不限版块） —</option>
             <?php $fCur = (int) $val('auto_forum', '0'); ?>
             <?php foreach ($cats as $c): ?>
               <optgroup label="<?= Util::e((string) $c['name']) ?>">
@@ -149,7 +152,7 @@ $imgUrlVal = preg_match('/^img-[a-f0-9]{16}\./', $curImage) ? '' : $curImage;
       <label style="max-width:340px">每次取几张 <span class="muted small">1–6 张；每张对应一个帖子，标题和链接自动带过来</span>
         <input type="number" name="auto_limit" min="1" max="6" value="<?= (int) $val('auto_limit', '3') ?>">
       </label>
-      <p class="hint">封面取帖子里的第一张图（附件优先，其次正文插图）；没有图的帖子用同色系渐变底衬标题，不会出现破图。</p>
+      <p class="hint">封面取帖子里的第一张图（附件优先，其次正文插图），只保留能取到图的帖子；取不满「每次取几张」时有几张显示几张，一张都没图时这一条不显示。</p>
     </div>
 
     <label class="check-line">
@@ -182,7 +185,7 @@ $imgUrlVal = preg_match('/^img-[a-f0-9]{16}\./', $curImage) ? '' : $curImage;
     <thead><tr><th>预览</th><th>类型</th><th>标题 / 来源</th><th>跳转</th><th>排序</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>
       <?php
-      $srcLabel = ['latest' => '最新发布', 'hot' => '本周热门', 'featured' => '精华主题', 'forum' => '指定版块'];
+      $srcLabel = ['latest' => '最新发布', 'hot' => '本周热门', 'featured' => '精华主题', 'forum' => '最新发布'];
       $fname = [];
       foreach ($forums as $f) { $fname[(int) $f['id']] = (string) $f['name']; }
       foreach ($rows as $r):
@@ -210,8 +213,10 @@ $imgUrlVal = preg_match('/^img-[a-f0-9]{16}\./', $curImage) ? '' : $curImage;
           <td>
             <?php if ($isAuto): ?>
               <b><?= Util::e($srcLabel[$aSrc] ?? '最新发布') ?></b>
-              <?php if ($aSrc === 'forum' && $aFid > 0): ?>
-                <div class="muted small">版块：<?= Util::e($fname[$aFid] ?? ('#' . $aFid)) ?></div>
+              <?php if ($aFid > 0): ?>
+                <div class="muted small">限定版块：<?= Util::e($fname[$aFid] ?? ('#' . $aFid)) ?></div>
+              <?php elseif ($aSrc === 'forum'): ?>
+                <div class="muted small" style="color:var(--danger,#B91C1C)">旧数据未选限定版块，不显示；编辑后重选即可</div>
               <?php endif ?>
               <div class="muted small">每次取 <?= $aN ?> 张，按帖子实际内容生成</div>
             <?php else: ?>

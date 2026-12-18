@@ -204,6 +204,33 @@ $missing = $missing ?? [];
   </section>
 
   <section class="panel form-panel">
+    <h3>搜索限制</h3>
+    <p class="muted small">限制频率可防止脚本刷库拖慢网站。会员额度高于游客，版主不受限制。</p>
+    <div class="form-row">
+      <label>游客搜索额度（次）<input type="number" name="search_guest_max" min="1" max="60" value="<?= (int) $s('search.guest_max', '5') ?>"></label>
+      <label>游客窗口（分钟）<input type="number" name="search_guest_window" min="1" max="60" value="<?= (int) max(1, (int) $s('search.guest_window', '600') / 60) ?>"></label>
+      <label>会员搜索额度（次）<input type="number" name="search_member_max" min="1" max="300" value="<?= (int) $s('search.member_max', '30') ?>"></label>
+      <label>会员窗口（分钟）<input type="number" name="search_member_window" min="1" max="60" value="<?= (int) max(1, (int) $s('search.member_window', '60') / 60) ?>"></label>
+    </div>
+    <div class="form-row">
+      <label>结果上限（条）<span class="muted small">超出提示细化关键词，同时挡住深翻页</span>
+        <input type="number" name="search_max_results" min="50" max="2000" value="<?= (int) $s('search.max_results', '500') ?>">
+      </label>
+      <label>关键词上限（字）<span class="muted small">超长自动截断</span>
+        <input type="number" name="search_max_q_len" min="10" max="200" value="<?= (int) $s('search.max_q_len', '80') ?>">
+      </label>
+    </div>
+    <label class="check-line">
+      <input type="checkbox" name="search_mod_exempt" value="1" <?= $on('search.mod_exempt', '1') ? 'checked' : '' ?>>
+      版主及以上豁免搜索限制
+    </label>
+    <label>游客超限提示语 <span class="muted small">末尾自动附「立即注册」链接，无需手写 HTML</span>
+      <input type="text" name="search_guest_hint" value="<?= Util::e($s('search.guest_hint', '游客搜索次数已用完，注册会员可享更高搜索额度')) ?>">
+    </label>
+    <p class="hint-block">游客另有一道全站兜底池（60 次 / 10 分钟，固定值）防止换 IP 刷量；空搜索或只打开搜索页不计数。超限提示直接返回，不执行任何数据库查询。</p>
+  </section>
+
+  <section class="panel form-panel">
     <h3>附件上传</h3>
     <?php if (! $uploadOk): ?>
       <div class="form-error"><span class="ico">!</span><span>data/ 目录（含 uploads、avatars 子目录）不可写，上传会失败。请把 data/ 及其子目录权限设为 755（或 777），并确认它们真的存在。</span></div>

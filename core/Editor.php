@@ -107,19 +107,25 @@ final class Editor
             . '</div><div class="tp-label" data-tablelabel>2 行 × 2 列</div></div>'
             . '</span>'
             . '<span class="tdiv"></span>'
-            // 文字颜色：调色板 + 取色器，选中文字后点一下即可
+            // 文字颜色 / 高亮：固定 9 色语义调色板 + 高亮 + 清除（不提供任意取色，跨主题不脏图）
             . '<span class="tool-color" data-colorwrap>'
-            . self::btn('color', '<b class="tb-color" data-colorswatch>A</b>', '文字颜色')
+            . self::btn('color', '<b class="tb-color" data-colorswatch>A</b>', '文字颜色 / 高亮')
             . '<div class="color-pop" data-colorpop>'
-            . implode('', array_map(
-                fn ($c) => '<button type="button" class="color-dot" data-color="' . $c . '" style="background:' . $c . '" title="' . $c . '"></button>',
-                ['#2E3A59', '#C0392B', '#D97706', '#1F7A4D', '#1F4E79', '#6B4FA8', '#B03A6B', '#6B7280']
-            ))
-            . '<label class="color-custom" title="自定义颜色"><input type="color" data-colorcustom value="#2E3A59"><span>自定义</span></label>'
-            . '<button type="button" class="color-dot color-none" data-color="" title="取消颜色">×</button>'
+            . '<div class="cp-lab">文字颜色</div><div class="cp-row">'
+            . implode('', array_map(function ($k, $hex, $name) {
+                return '<button type="button" class="cp-sw" data-color="' . $k . '" title="' . $name . '" aria-label="' . $name . '">'
+                    . '<span style="background:' . $hex . '"></span></button>';
+            }, ['red', 'orange', 'amber', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'],
+               ['#dc2626', '#c2410c', '#b45309', '#15803d', '#0f766e', '#1d4ed8', '#6d28d9', '#be185d', '#475569'],
+               ['红色', '橙色', '琥珀', '绿色', '青色', '蓝色', '紫色', '玫红', '灰色']))
+            . '</div>'
+            . '<div class="cp-lab">强调</div><div class="cp-row" style="margin-bottom:0">'
+            . '<button type="button" class="cp-hl" data-highlight title="高亮选中文字"><i></i>高亮</button>'
+            . '<button type="button" class="cp-clear" data-colorclear title="清除文字颜色与高亮">清除</button>'
+            . '</div>'
             . '</div>'
             . '</span>'
-            // 字号：execCommand 只认 1~7 档，这里映射成实际像素，序列化成 [size=16]
+            // 字号：execCommand 只认 1~7 档，这里映射成实际像素，序列化成 [size=16]（旧功能保留）
             . '<select class="tool-size" data-size title="字号" aria-label="字号">'
             . '<option value="">字号</option>'
             . '<option value="13">小</option>'
@@ -130,17 +136,61 @@ final class Editor
             . '</select>'
             . '<span class="tdiv"></span>'
             . self::btn('link', Icon::svg('link', 14), '插入链接')
-            // 图片 / 附件 / 外链图片的上传入口统一收在下方 .editor-uprow，工具栏不再重复放图标
+            // 图片按钮：菜单里选「上传图片」或「插入图片地址」（与底部上传入口同源）
+            . (($image || $imageUrl)
+                ? '<span class="tool-img" data-imgwrap>'
+                    . self::btn('image', Icon::svg('image', 14), '插入图片（上传 / 图片地址）')
+                    . '<div class="img-pop" data-imgpop>'
+                    . ($image
+                        ? '<button type="button" class="img-pop-item" data-img-upload>'
+                            . '<span class="ip-ico">' . Icon::svg('image', 15) . '</span>'
+                            . '<span class="ip-tx"><b>上传图片</b><em>本地文件 · 拖拽 · 截图粘贴</em></span></button>'
+                        : '')
+                    . ($imageUrl
+                        ? '<button type="button" class="img-pop-item" data-img-url>'
+                            . '<span class="ip-ico">' . Icon::svg('imageurl', 15) . '</span>'
+                            . '<span class="ip-tx"><b>插入图片地址</b><em>服务端抓取并转存为站内附件</em></span></button>'
+                        : '')
+                    . '</div>'
+                    . '</span>'
+                : '')
             . '<span class="tdiv"></span>'
             . self::btn('clear', Icon::svg('eraser', 14), '清除格式')
             . self::btn('emoji', '&#9786;', '插入表情')
             . '<span class="tool-spacer"><span data-count>0</span> 字</span>'
+            . '<span class="mode-switch" data-mode-switch role="tablist" aria-label="编辑模式">'
+            . '<button type="button" class="on" data-mode="rich">所见即所得</button>'
+            . '<button type="button" data-mode="source">源码</button>'
+            . '</span>'
             . '</div>';
 
         if ($emoji) {
+            $groups = json_decode(Emoji::GROUPS, true);
+            if (! is_array($groups)) $groups = [];
             $h .= '<div class="emoji-pop" data-emoji>';
-            foreach (Emoji::MAP as $code => [$char, $label]) {
-                $h .= '<button type="button" data-code="' . Util::e($code) . '" title="' . Util::e($label) . '">' . $char . '</button>';
+            $h .= '<div class="emoji-tabs" role="tablist" aria-label="表情分类">';
+            foreach ($groups as $i => $g) {
+                $h .= '<button type="button" role="tab"' . ($i === 0 ? ' class="on" aria-selected="true"' : ' aria-selected="false"')
+                    . ' data-emoji-tab="' . Util::e((string) $g['id']) . '">' . Util::e((string) $g['name']) . '</button>';
+            }
+            $h .= '</div>';
+            foreach ($groups as $i => $g) {
+                $isKao = ($g['id'] ?? '') === 'kao';
+                $h .= '<div class="emoji-grid' . ($isKao ? ' kao' : '') . '" data-emoji-panel="' . Util::e((string) $g['id']) . '"'
+                    . ($i === 0 ? '' : ' hidden') . '>';
+                foreach ((array) ($g['items'] ?? []) as $item) {
+                    if ($isKao) {
+                        $h .= '<button type="button" data-kaomoji="' . Util::e((string) $item) . '" title="' . Util::e((string) $item) . '">'
+                            . Util::e((string) $item) . '</button>';
+                    } else {
+                        $code = (string) ($item[0] ?? '');
+                        if ($code === '' || ! Emoji::has($code)) continue;
+                        $h .= '<button type="button" data-emoji-code="' . Util::e($code) . '" title=":' . Util::e($code) . ':"'
+                            . ' aria-label=":' . Util::e($code) . ':">'
+                            . '<img src="' . Util::e(Emoji::url($code)) . '" alt="" loading="lazy" draggable="false"></button>';
+                    }
+                }
+                $h .= '</div>';
             }
             $h .= '</div>';
         }
@@ -150,15 +200,21 @@ final class Editor
             . '<button type="button" class="btn btn-sm btn-primary" data-urlok>确定</button>'
             . '</div>';
 
-        // 外链图片弹层：只填图片地址，插进正文的是 Markdown 图片 ![](url)
+        // 图片地址弹层：填地址 + 可选说明；提交后由服务端抓取并转存为站内附件
         if ($imageUrl) {
             $h .= '<div class="imgurl-pop" data-imgurlpop>'
+                . '<div class="cp-lab">图片地址（http / https）</div>'
                 . '<div class="imgurl-row">'
-                . '<input type="url" data-imgurlinput placeholder="https://example.com/pic.jpg" aria-label="外链图片地址" autocomplete="off">'
-                . '<button type="button" class="btn btn-sm btn-primary" data-imgurlok>插入</button>'
+                . '<input type="url" data-imgurlinput placeholder="https://example.com/photo.jpg" aria-label="外链图片地址" autocomplete="off">'
+                . '</div>'
+                . '<div class="imgurl-row" style="margin-top:6px">'
+                . '<input type="text" data-imgaltinput maxlength="80" placeholder="图片说明（可选）" aria-label="图片说明" autocomplete="off">'
+                . '</div>'
+                . '<div class="imgurl-actions">'
+                . '<button type="button" class="btn btn-sm btn-primary" data-imgurlok>插入图片</button>'
                 . '<button type="button" class="btn btn-sm" data-imgurlcancel>取消</button>'
                 . '</div>'
-                . '<p class="imgurl-tip">粘贴以 http(s):// 开头的图片地址，点「插入」或按回车；点空白处、按 Esc 或「取消」收起。插入后点图片可调对齐和宽度。</p>'
+                . '<p class="imgurl-tip">支持 http / https 图片地址；插入后由服务端抓取并转存为站内附件（避免防盗链；与图床插件兼容）。抓取失败会保留外链地址并提示。</p>'
                 . '</div>';
         }
 
@@ -167,16 +223,15 @@ final class Editor
             . ' data-ph="' . Util::e($ph) . '"'
             . ' style="min-height:' . $minH . 'px">' . $html . '</div>';
 
-        // 提交用的隐藏字段：提交时由 JS 从富文本还原成 Markdown
-        $h .= '<textarea class="editor-src" id="' . Util::e($id) . '" name="' . Util::e($name) . '" data-src hidden>'
+        // 提交用的隐藏字段：提交时由 JS 从富文本还原成 Markdown；切「源码」时它就是编辑区
+        $h .= '<textarea class="editor-src" id="' . Util::e($id) . '" name="' . Util::e($name) . '" data-src>'
             . Util::e($value) . '</textarea>';
 
         // 允许上传的扩展名从后台设置推导，前端只用于文件选择框过滤
         $acceptImg = 'image/jpeg,image/png,image/gif,image/webp';
         $h .= '<div class="editor-attach" data-attach-list></div><div data-attach-ids></div>';
 
-        // 上传入口只此一处：<label> 包住 file 控件，不依赖 JS，点了必定弹选择框
-        // （外链图片同为这里的按钮，打开弹层填地址）。工具栏不再重复放图片 / 附件图标。
+        // 底部上传入口：工具栏图片菜单与这里的按钮共用同一批 file 控件 / 图片地址弹层
         if ($image || $attach || $imageUrl) {
             $h .= '<div class="editor-uprow">';
             if ($image) {
@@ -191,7 +246,7 @@ final class Editor
                 $h .= '<label class="file-btn"><span>' . Icon::svg('attach', 14) . ' 上传附件</span>'
                     . '<input type="file" data-attach-file hidden multiple accept="' . Util::e(self::accept()) . '"></label>';
             }
-            $h .= '<span class="faint small">也可以把截图粘贴进来或把文件拖到编辑区；外链图片不占本站空间</span>';
+            $h .= '<span class="faint small">也可以把截图粘贴进来或把文件拖到编辑区；粘贴网页正文会自动清洗并转存图片；图片地址由服务端抓取转存</span>';
             $h .= '</div>';
         }
         $h .= '</div>';
@@ -199,13 +254,13 @@ final class Editor
         $h .= '<div class="editor-foot">'
             . '<div class="editor-tip"><span class="faint">'
             . ($uploadOn
-                ? '支持直接粘贴截图、拖入图片或文件 · 单个文件最大 ' . $maxMb . ' MB'
-                    . ($imageUrl ? ' · 支持外链图片' : '')
-                : ($imageUrl ? '本站已关闭附件上传 · 仍可插入外链图片' : '本站已关闭附件上传'))
+                ? '支持直接粘贴截图、网页正文或拖入图片/文件 · 单个文件最大 ' . $maxMb . ' MB'
+                    . ($imageUrl ? ' · 支持图片地址转存' : '')
+                : ($imageUrl ? '本站已关闭附件上传 · 仍可插入外链图片地址' : '本站已关闭附件上传'))
             . '</span>'
             . '<kbd>Ctrl+B</kbd><kbd>Ctrl+I</kbd><kbd>Ctrl+Enter 提交</kbd>'
             . '</div>'
-            . '<div class="faint">所见即所得 · 点图片/表格可调整</div>'
+            . '<div class="faint">所见即所得 ⇄ 源码 · 点图片/表格可调整</div>'
             . '</div>';
 
         // 插件扩展点：编辑器整体下方（底栏之后）。插件可以在这里放「付费内容」

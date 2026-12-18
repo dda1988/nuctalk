@@ -5,10 +5,12 @@ if (! defined('NUCTALK_ROOT')) {
     exit;
 }
 
-/** @var array $filters @var array $results @var string $pg @var int $total @var array $forums */
+/** @var array $filters @var array $results @var string $pg @var int $total @var array $forums @var array|null $notice @var bool $truncated */
 use Core\Util;
 use App\Search;
 $q = $filters['q'];
+$notice = $notice ?? null;
+$truncated = ! empty($truncated);
 ?>
 <div class="breadcrumb"><a href="index.php">首页</a> <span>›</span> 搜索</div>
 <div class="page-head"><h1>搜索</h1></div>
@@ -44,9 +46,24 @@ $q = $filters['q'];
   </form>
 </section>
 
-<?php if ($q !== '' || $filters['author'] !== '' || $filters['forum_id'] || $filters['days']): ?>
+<?php if ($notice): ?>
+<section class="panel" style="margin-top:12px">
+  <div class="panel-head"><h2>搜索结果</h2></div>
+  <div class="limit-notice">
+    <span class="ico">!</span>
+    <span><b><?= $notice['guest'] ? '搜索暂时用完了' : '搜索太频繁了' ?></b><br>
+      <?= Util::e($notice['hint']) ?>
+      <?php if (! empty($notice['register'])): ?><a href="index.php?r=user.register">立即注册 ↗</a><?php endif ?>
+      <span class="retry"><?= Util::e($notice['retry']) ?></span>
+    </span>
+  </div>
+</section>
+<?php elseif ($q !== '' || $filters['author'] !== '' || $filters['forum_id'] || $filters['days']): ?>
 <section class="panel" style="margin-top:12px">
   <div class="panel-head"><h2>搜索结果（<?= (int)$total ?>）</h2></div>
+  <?php if ($truncated): ?>
+    <p class="hint-block">匹配结果超过上限，仅显示前 <?= (int)$total ?> 条，请细化关键词。</p>
+  <?php endif ?>
   <?php if (empty($results)): ?>
     <p class="muted pad">没有找到匹配的主题，换个关键词试试。</p>
   <?php else: ?>

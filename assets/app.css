@@ -1190,6 +1190,12 @@ html.nt-lb-open{overflow:hidden}
 .search-result:hover{background:var(--alt)}
 .search-result .thread-title{font-size:13.5px;color:var(--link);font-weight:500}
 .search-result .snippet{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.7}
+/* 搜索超限提示：嵌在结果面板里的暖黄提示块，不是错误页 */
+.limit-notice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid #E6C889;background:#FDF6E4;color:#7A5200;border-radius:var(--r);font-size:13px;margin:14px}
+.limit-notice .ico{flex:none;width:18px;height:18px;border-radius:50%;background:#B8841B;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12px}
+.limit-notice b{color:#7A5200}
+.limit-notice a{color:#8A5A00;text-decoration:underline;margin-left:2px}
+.limit-notice .retry{color:var(--muted);font-size:12px;margin-left:10px}
 
 /* 通知 */
 .note-row{display:flex;align-items:flex-start;gap:10px;padding:10px 14px;border-bottom:1px solid var(--soft);font-size:12.5px}
@@ -1353,6 +1359,7 @@ html.nt-lb-open{overflow:hidden}
   border-radius:var(--r);padding:30px 28px 26px;text-align:center}
 .maint-mark{width:44px;height:44px;line-height:42px;margin:0 auto 12px;border-radius:50%;
   background:var(--brand);color:#fff;font-size:19px;text-align:center;font-weight:600}
+.maint-logo{display:block;height:48px;width:auto;max-width:230px;object-fit:contain;margin:0 auto 12px}
 .maint-box h1{font-size:17px;font-weight:600;color:#1D3E68;margin-bottom:6px}
 .maint-box p{font-size:12.5px;line-height:1.8}
 .maint-links{display:flex;gap:8px;justify-content:center;margin-top:18px;flex-wrap:wrap}
@@ -1384,6 +1391,7 @@ html.nt-lb-open{overflow:hidden}
 .auth-head{display:flex;align-items:center;gap:9px}
 .auth-head .mark{width:28px;height:28px;border-radius:var(--r);background:var(--brand);color:#fff;
   display:flex;align-items:center;justify-content:center;font-size:13px;flex:none}
+.auth-head .auth-logo{display:block;height:32px;width:auto;max-width:180px;object-fit:contain;flex:none}
 .auth-head h1{font-size:18px;font-weight:600;color:#1D3E68}
 .auth-card .auth-sub{margin:4px 0 16px}
 .auth-card form{display:flex;flex-direction:column}
@@ -2219,4 +2227,114 @@ td.amt.coin-out{color:var(--danger)}
      152px 的菜单会跑出屏幕（375px 实测右边界 449）。改成贴右边缘向左展开。 */
   .post-menu .mod-panel{left:auto;right:0}
   .tbl-wrap .data-table{min-width:560px}   /* 滚动而不是硬挤，列宽才不至于糊成一团 */
+}
+
+/* ==================================================================
+   v1.3.0 追加：新版编辑器
+   9 色语义文字 + 高亮、自托管 SVG 表情/颜文字、源码模式、
+   图片菜单（上传 / 图片地址服务端转存）、粘贴清洗占位
+   ================================================================== */
+
+/* ---- 语义色与高亮（编辑器与正文共用） ---- */
+.tc-red{color:#dc2626}.tc-orange{color:#c2410c}.tc-amber{color:#b45309}.tc-green{color:#15803d}
+.tc-teal{color:#0f766e}.tc-blue{color:#1d4ed8}.tc-purple{color:#6d28d9}.tc-pink{color:#be185d}.tc-gray{color:#475569}
+mark.hl{background:#fef08a;color:inherit;padding:0 2px;border-radius:2px}
+.editor-rich [class^="tc-"] strong,.markdown-body [class^="tc-"] strong,
+.editor-rich [class^="tc-"] b,.markdown-body [class^="tc-"] b{color:inherit}
+.markdown-body mark.hl{background:#fef08a;padding:0 2px}
+
+/* ---- 表情：正文与编辑器里的 SVG 内嵌显示 ---- */
+.markdown-body img.emoji,.editor-rich img.emoji{display:inline-block;width:1.38em;height:1.38em;max-width:none;
+  margin:0 2px;border:0;border-radius:0;background:none;vertical-align:-.28em;object-fit:contain;cursor:default}
+.markdown-body span.emoji{font-size:1.12em;line-height:1;vertical-align:-.1em}
+
+/* ---- 源码模式 ---- */
+.editor.is-source .editor-rich{display:none}
+.editor.is-source .editor-src{display:block;width:100%;min-height:230px;height:auto;resize:vertical;
+  border:0;border-radius:0;background:#FBFCFE;color:#1D2A3D;
+  font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:12.5px;line-height:1.8;
+  padding:12px 13px;outline:none;tab-size:2}
+.editor.is-source .toolbar .tool:not([data-act="emoji"]),
+.editor.is-source .toolbar .tool-color,
+.editor.is-source .toolbar .tool-size,
+.editor.is-source .toolbar .tool-table{opacity:.38;cursor:not-allowed}
+.editor.is-switching{opacity:.72;pointer-events:none}
+.mode-switch{display:inline-flex;align-items:center;gap:1px;margin-left:6px;flex:none;
+  background:var(--subtle);border:1px solid var(--soft);border-radius:var(--r);padding:1px}
+.mode-switch button{width:auto;height:22px;padding:0 7px;border:1px solid transparent;border-radius:2px;
+  background:none;font:inherit;font-size:11px;color:var(--muted);cursor:pointer;line-height:1;white-space:nowrap}
+.mode-switch button:hover{color:var(--brand)}
+.mode-switch button.on{background:#fff;border-color:var(--line);color:var(--brand-d);font-weight:600}
+
+/* ---- 文字颜色弹层（覆盖早期调色板规则） ---- */
+.color-pop{display:none;position:absolute;top:100%;left:0;z-index:7;width:214px;max-width:calc(100vw - 20px);
+  background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:9px 10px;margin-top:2px;
+  box-shadow:0 6px 18px rgba(16,32,54,.14)}
+.color-pop.on{display:block}
+.cp-lab{font-size:11px;font-weight:600;color:var(--faint);letter-spacing:.2px;margin:0 0 5px 2px}
+.cp-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+.cp-row:last-child{margin-bottom:0}
+.cp-sw{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid rgba(15,23,42,.10);background:#fff;padding:0;cursor:pointer;transition:transform .1s,box-shadow .1s}
+.cp-sw span{width:16px;height:16px;border-radius:50%;display:block}
+.cp-sw:hover{transform:scale(1.1);box-shadow:0 0 0 3px rgba(79,114,168,.16)}
+.cp-hl{display:inline-flex;align-items:center;gap:5px;width:auto;height:26px;padding:0 9px;border-radius:var(--r);
+  border:1px solid #E7D9A0;background:#FFFBE6;color:#6B5210;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.cp-hl:hover{background:#FFF5C9}
+.cp-hl i{display:block;width:12px;height:12px;border-radius:2px;background:#FEF08A;border:1px solid #E3CC62}
+.cp-clear{display:inline-flex;align-items:center;gap:5px;width:auto;height:26px;padding:0 9px;border-radius:var(--r);
+  border:1px solid var(--line);background:#fff;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.cp-clear:hover{background:var(--hover);color:var(--text)}
+
+/* ---- 表情弹层（覆盖早期 28px 表情按钮规则） ---- */
+.emoji-pop{display:none;position:absolute;z-index:7;width:292px;max-width:calc(100vw - 20px);
+  background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:8px;
+  box-shadow:0 6px 18px rgba(16,32,54,.14)}
+.emoji-pop.on{display:block}
+.emoji-tabs{display:flex;gap:2px;padding:2px;background:var(--subtle);border-radius:2px;margin-bottom:6px}
+.emoji-tabs button{flex:1;width:auto;height:26px;padding:0 4px;border:1px solid transparent;border-radius:2px;
+  background:none;font:inherit;font-size:11.5px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
+.emoji-tabs button:hover{color:var(--brand)}
+.emoji-tabs button.on{background:#fff;border-color:var(--line);color:var(--brand-d)}
+.emoji-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;max-height:216px;overflow-y:auto;padding:1px}
+.emoji-grid[hidden]{display:none}
+.emoji-grid.kao{grid-template-columns:1fr 1fr;gap:4px;padding:2px}
+.emoji-grid button{width:auto;height:auto;padding:0;border:1px solid transparent;background:none;border-radius:2px;
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:0;font:inherit}
+.emoji-grid:not(.kao) button{height:36px}
+.emoji-grid:not(.kao) button:hover{background:var(--hover)}
+.emoji-grid button img{width:25px;height:25px;display:block;pointer-events:none}
+.emoji-grid.kao button{padding:6px 4px;font-size:11.5px;color:var(--text);background:var(--alt);border-color:var(--soft);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;text-align:center;line-height:1.4}
+.emoji-grid.kao button:hover{background:var(--hover);border-color:var(--brand)}
+
+/* ---- 图片菜单（上传图片 / 插入图片地址） ---- */
+.tool-img{position:relative;display:inline-flex}
+.img-pop{display:none;position:absolute;top:100%;left:0;z-index:7;width:252px;max-width:calc(100vw - 20px);
+  background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:5px;margin-top:2px;
+  box-shadow:0 6px 18px rgba(16,32,54,.14)}
+.img-pop.on{display:block}
+.img-pop-item{display:flex;align-items:center;gap:9px;width:100%;padding:7px 8px;border:0;border-radius:2px;
+  background:none;text-align:left;cursor:pointer;font:inherit}
+.img-pop-item:hover{background:var(--hover)}
+.ip-ico{flex:0 0 30px;width:30px;height:30px;border-radius:var(--r);background:var(--brand-l);color:var(--brand-d);
+  display:inline-flex;align-items:center;justify-content:center}
+.ip-tx{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ip-tx b{font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap}
+.ip-tx em{font-style:normal;font-size:11px;color:var(--faint);white-space:nowrap}
+.imgurl-actions{display:flex;align-items:center;gap:6px;margin-top:8px}
+
+/* ---- 粘贴清洗 / 图片转存占位 ---- */
+.editor-rich .ext-wait{display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border:1px dashed #B9C9DE;
+  background:var(--alt);border-radius:var(--r);font-size:12px;color:var(--muted);margin:2px 0;vertical-align:middle}
+.editor-rich .ext-wait::before{content:"";width:12px;height:12px;border:2px solid var(--soft);border-top-color:var(--brand);
+  border-radius:50%;animation:nt-spin .8s linear infinite;flex:0 0 12px}
+@keyframes nt-spin{to{transform:rotate(360deg)}}
+.editor-rich .img-fail,.markdown-body .img-fail{display:inline-block;padding:7px 11px;border:1px dashed #D9B97E;
+  background:#FFF8E8;color:#7A5410;border-radius:var(--r);font-size:12px;margin:2px 0;vertical-align:middle}
+
+@media (max-width:760px){
+  .mode-switch{margin-left:4px}
+  .mode-switch button{padding:0 6px}
+  .emoji-pop{width:min(292px,calc(100vw - 20px))}
 }

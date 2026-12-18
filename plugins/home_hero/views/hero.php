@@ -42,8 +42,13 @@ $four = $hasSlides && $lists;
 .hero-row.has-carousel .hero-carousel{min-height:0}
 /* 没有榜单时轮播独占一行，回到常规横幅比例 */
 .hero-row:not(.has-carousel) .hero-carousel{aspect-ratio:3.4/1;min-height:0}
-.hero-slide{position:absolute;inset:0;display:block;opacity:0;transition:opacity .45s ease;text-decoration:none}
-.hero-slide.on{opacity:1}
+/* 所有 slide 绝对定位叠在一起，只靠 opacity 切换。透明层如果不堵住指针，
+   DOM 里最后一张会盖在最上面：点哪张都跳到最后一张的链接，轮播也跟着串。
+   同理，透明的 <a> 仍能被 Tab 聚焦——用 visibility + pointer-events 一起关掉，
+   只放行当前 .on 那张；visibility 延迟到淡出结束再藏，动画才不会断。 */
+.hero-slide{position:absolute;inset:0;display:block;opacity:0;visibility:hidden;pointer-events:none;
+  transition:opacity .45s ease,visibility 0s linear .45s;text-decoration:none}
+.hero-slide.on{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .45s ease,visibility 0s}
 .hero-slide img{width:100%;height:100%;object-fit:cover;display:block}
 /* 没有封面的卡片：底色铺满，标题照常压在下面 */
 .hero-ph{position:absolute;inset:0;display:block}

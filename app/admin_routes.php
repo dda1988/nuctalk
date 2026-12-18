@@ -602,6 +602,7 @@ function adminSettings(?array $me, $view): void
                 'watermark_opacity' => 'watermark.opacity',
                 'watermark_size' => 'watermark.size',
                 'watermark_font' => 'watermark.font',
+                'search_guest_hint' => 'search.guest_hint',
             ];
             foreach ($map as $field => $key) {
                 if (isset($_POST[$field])) {
@@ -638,6 +639,8 @@ function adminSettings(?array $me, $view): void
                 'register_open' => 'register.enabled',
                 // 全站内容审核：除管理组外，所有新主题与回复都要人工放行
                 'moderate_all' => 'site.moderate_all',
+                // 搜索限流是否豁免版主及以上
+                'search_mod_exempt' => 'search.mod_exempt',
             ];
             foreach ($bools as $field => $key) {
                 \Core\Schema::saveSetting($key, ! empty($_POST[$field]) ? '1' : '0');
@@ -665,6 +668,32 @@ function adminSettings(?array $me, $view): void
             \Core\Schema::saveSetting('watermark.opacity', (string) max(10, min(100, (int) \Core\Schema::setting('watermark.opacity', '45'))));
             \Core\Schema::saveSetting('watermark.size', (string) max(10, min(96, (int) \Core\Schema::setting('watermark.size', '16'))));
             \Core\Schema::saveSetting('mail.port', (string) max(1, min(65535, (int) \Core\Schema::setting('mail.port', '465'))));
+
+            // 搜索限制：表单里窗口按分钟填，库里统一存秒（限流按秒算）
+            if (isset($_POST['search_guest_max'])) {
+                \Core\Schema::saveSetting('search.guest_max',
+                    (string) max(1, min(60, (int) Util::post('search_guest_max', 5))));
+            }
+            if (isset($_POST['search_guest_window'])) {
+                \Core\Schema::saveSetting('search.guest_window',
+                    (string) (max(1, min(60, (int) Util::post('search_guest_window', 10))) * 60));
+            }
+            if (isset($_POST['search_member_max'])) {
+                \Core\Schema::saveSetting('search.member_max',
+                    (string) max(1, min(300, (int) Util::post('search_member_max', 30))));
+            }
+            if (isset($_POST['search_member_window'])) {
+                \Core\Schema::saveSetting('search.member_window',
+                    (string) (max(1, min(60, (int) Util::post('search_member_window', 1))) * 60));
+            }
+            if (isset($_POST['search_max_results'])) {
+                \Core\Schema::saveSetting('search.max_results',
+                    (string) max(50, min(2000, (int) Util::post('search_max_results', 500))));
+            }
+            if (isset($_POST['search_max_q_len'])) {
+                \Core\Schema::saveSetting('search.max_q_len',
+                    (string) max(10, min(200, (int) Util::post('search_max_q_len', 80))));
+            }
 
             // 3.5.0 处罚设置：版主可设的最长禁言天数、作者处是否显示「已封禁」、原因最少字数
             if (isset($_POST['penalty_mute_max_days'])) {

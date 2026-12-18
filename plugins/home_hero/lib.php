@@ -171,23 +171,37 @@ function hero_threads(string $mode, int $limit, ?array $me): array
 /**
  * 自动条目：从帖子里取若干张卡片。
  *
- * 来源四选一：指定版块 / 精华 / 本周热门 / 最新。和榜单一样，全部先过
- * Forum::hiddenFor()——自动条目比榜单更容易漏权限，因为它连版块都可能是隐藏的。
+ * 来源三选一：最新发布 / 本周热门 / 精华；另有一个独立的「限定版块」，
+ * 对所有来源都生效（只取该版块的主题），不选=全站。
+ * 旧数据的 auto_src='forum'（旧版「指定版块的最新主题」）按「最新发布 + 限定版块」
+ * 处理；没选版块的旧 forum 条目返回空，不拿全站内容凑数。
+ * 和榜单一样，全部先过 Forum::hiddenFor()。
+ *
+ * $scan > 0 时放宽 SQL 的 LIMIT，先多取候选再筛「有封面的」，
+ * 避免前几条没图就把轮播凑不满（实际展示条数仍按 auto_limit）。
  */
-function hero_auto_threads(array $row, ?array $me): array
+function hero_auto_threads(array $row, ?array $me, int $scan = 0): array
 {
     $src = (string) ($row['auto_src'] ?? 'latest');
     if (! in_array($src, ['forum', 'featured', 'hot', 'latest'], true)) {
         $src = 'latest';
     }
     $limit = max(1, min(6, (int) ($row['auto_limit'] ?? 3)));
-    $forumId = (int) ($row['auto_forum'] ?? 0);
+    if ($scan > 0) {
+        $limit = max($limit, min(120, $scan));
+    }
+    $forumId = max(0, (int) ($row['auto_forum'] ?? 0));
 
     $hidden = array_map('intval', \App\Forum::hiddenFor($me));
+    if ($forumId > 0 && in_array($forumId, $hidden, true)) {
+        return [];
+    }
     if ($src === 'forum') {
-        if ($forumId <= 0 || in_array($forumId, $hidden, true)) {
+        // 旧版「指定版块的最新主题」：必须真的选了版块，否则不拿全站内容充数
+        if ($forumId <= 0) {
             return [];
         }
+        $src = 'latest';
     }
 
     $sql = 'SELECT t.id, t.title, t.forum_id, t.last_post_at, f.name AS forum_name
@@ -200,10 +214,13 @@ function hero_auto_threads(array $row, ?array $me): array
         $args = array_merge($args, $hidden);
     }
 
-    if ($src === 'forum') {
-        $sql .= ' AND t.forum_id = ? ORDER BY t.last_post_at DESC';
+    // 限定版块对所有来源生效：选了就只在这个版块里取，没选才是全站
+    if ($forumId > 0) {
+        $sql .= ' AND t.forum_id = ?';
         $args[] = $forumId;
-    } elseif ($src === 'hot') {
+    }
+
+    if ($src === 'hot') {
         $sql .= ' AND t.last_post_at >= ? ORDER BY (t.reply_count * 4 + t.view_count) DESC, t.last_post_at DESC';
         $args[] = gmdate('Y-m-d H:i:s', time() - 30 * 86400);
     } elseif ($src === 'featured') {
@@ -311,15 +328,32 @@ function hero_view_slides(array $rows, ?array $me): array
     foreach ($rows as $r) {
         $sid = (int) $r['id'];
         if ((string) ($r['kind'] ?? 'image') === 'auto') {
-            foreach (hero_auto_threads($r, $me) as $t) {
+            $want = max(1, min(6, (int) ($r['auto_limit'] ?? 3)));
+            // 多取一批候选：只把「能取到封面图」的帖子放进轮播，
+            // 没图的帖子不再变成纯渐变文字卡；不足 $want 条就按实际有图的展示
+            $cands = hero_auto_threads($r, $me, $want * 8);
+            if (! $cands) {
+                continue;
+            }
+            $covers = hero_covers(array_map(static fn (array $t): int => (int) $t['id'], $cands));
+            $picked = 0;
+            foreach ($cands as $t) {
+                $tid = (int) $t['id'];
+                $img = (string) ($covers[$tid] ?? '');
+                if ($img === '') {
+                    continue;
+                }
                 $out[] = [
-                    'img' => '',
+                    'img' => $img,
                     'title' => (string) $t['title'],
                     'sub' => trim((string) ($t['forum_name'] ?? '') . ' · ' . \Core\Util::timeAgo((string) $t['last_post_at'])),
-                    'link' => 'index.php?r=thread.view&id=' . (int) $t['id'],
-                    'tid' => (int) $t['id'],
+                    'link' => 'index.php?r=thread.view&id=' . $tid,
+                    'tid' => $tid,
                     'sid' => $sid,
                 ];
+                if (++$picked >= $want) {
+                    break;
+                }
             }
             continue;
         }
@@ -339,22 +373,7 @@ function hero_view_slides(array $rows, ?array $me): array
         ];
     }
 
-    // 封面一次查完，避免每张卡片各查一次库
-    $need = [];
-    foreach ($out as $s) {
-        if ($s['tid'] > 0) {
-            $need[] = $s['tid'];
-        }
-    }
-    if ($need) {
-        $covers = hero_covers($need);
-        foreach ($out as $i => $s) {
-            if ($s['tid'] > 0) {
-                $out[$i]['img'] = $covers[$s['tid']] ?? '';
-            }
-        }
-    }
-
+    // 自动条目的封面已在上面按候选批量取好；手动条目的图直接来自后台字段
     return $out;
 }
 

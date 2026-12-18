@@ -157,12 +157,13 @@ final class Search
         $t = preg_replace('/\[([^\]]*)\]\([^)]*\)/u', '$1', $t) ?? $t;
         $t = preg_replace('/\[url=[^\]]*\](.*?)\[\/url\]/isu', '$1', $t) ?? $t;
         $t = preg_replace('/\[(b|i|u|s|quote|code|img)\](.*?)\[\/\1\]/isu', '$2', $t) ?? $t;
+        // 新版语义色 / 高亮 / 旧版颜色字号：摘要里只留文字
+        $t = preg_replace('/\[\/?(?:c=[a-z]+|color=#[0-9a-fA-F]{3,8}|size=\d{1,2})\]/i', '', $t) ?? $t;
+        $t = preg_replace('/==([^=\n]+?)==/', '$1', $t) ?? $t;
         $t = preg_replace('/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/mu', '', $t) ?? $t;
         $t = str_replace(['**', '~~', '__'], '', $t);
         $t = preg_replace('/(?<![\w*])[*_](\S(?:[^*_]*\S)?)[*_](?![\w*])/u', '$1', $t) ?? $t;
-        foreach (Emoji::MAP as $code => [$char, $name]) {
-            $t = str_replace($code, '', $t);
-        }
+        $t = Emoji::stripCodes($t);
         $t = preg_replace('/\s+/u', ' ', $t) ?? $t;
         return trim($t);
     }

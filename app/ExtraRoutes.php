@@ -42,8 +42,23 @@ function routePluginPage(?array $me, View $view): void
 /** 搜索 */
 function routeSearch(?array $me, View $view): void
 {
+    // 搜索限制配置一次读出，避免每个设置项各查一次库
+    $rows = DB::all("SELECT key_name, value FROM settings WHERE key_name LIKE 'search.%'");
+    $sc = [];
+    foreach ($rows as $r) {
+        $sc[(string) $r['key_name']] = (string) $r['value'];
+    }
+    $sv = static function (string $k, string $d) use ($sc): string {
+        return isset($sc[$k]) && $sc[$k] !== '' ? $sc[$k] : $d;
+    };
+
+    $maxQ = max(10, min(200, (int) $sv('search.max_q_len', '80')));
+    $q = trim((string) Util::get('q', ''));
+    if (mb_strlen($q) > $maxQ) {
+        $q = mb_substr($q, 0, $maxQ);
+    }
     $filters = [
-        'q' => trim((string) Util::get('q', '')),
+        'q' => $q,
         'forum_id' => (int) Util::get('forum_id', 0),
         'author' => trim((string) Util::get('author', '')),
         'days' => (int) Util::get('days', 0),
@@ -52,12 +67,75 @@ function routeSearch(?array $me, View $view): void
         // 搜索结果同样要遵守版块访问控制
         'hidden' => \App\Forum::hiddenFor($me),
     ];
-    $total = \App\Search::count($filters);
-    [$pg, $off, $lim] = array_values(Util::paginate($total, 15));
-    $results = $filters['q'] !== '' || $filters['author'] !== '' || $filters['forum_id'] || $filters['days']
-        ? \App\Search::threads($filters, $off, $lim) : [];
+    $hasQuery = $q !== '' || $filters['author'] !== '' || $filters['forum_id'] || $filters['days'];
+
+    $notice = null;
+    $truncated = false;
+    $results = [];
+    $total = 0;
+    $pg = '';
+
+    if ($hasQuery) {
+        $guestMax = max(1, min(60, (int) $sv('search.guest_max', '5')));
+        $guestWindow = max(60, min(3600, (int) $sv('search.guest_window', '600')));
+        $memberMax = max(1, min(300, (int) $sv('search.member_max', '30')));
+        $memberWindow = max(60, min(3600, (int) $sv('search.member_window', '60')));
+        $maxResults = max(50, min(2000, (int) $sv('search.max_results', '500')));
+        $exempt = $sv('search.mod_exempt', '1') === '1';
+
+        // 版主及以上可豁免；其余按窗口计数（游客按 IP + 全站兜底池，会员按用户）
+        $allowed = true;
+        if (! ($exempt && $me && Perm::can($me, 'moderation.queue'))) {
+            if ($me) {
+                $allowed = Throttle::allow('search:u:' . (int) $me['id'], $memberMax, $memberWindow);
+            } else {
+                $allowed = Throttle::allow('search:ip:' . Util::ipHash(), $guestMax, $guestWindow);
+                // 全站游客兜底池：固定 60 次 / 10 分钟，防止换 IP 分布式刷
+                if ($allowed) {
+                    $allowed = Throttle::allow('search:guest:pool', 60, 600);
+                }
+            }
+        }
+
+        if (! $allowed) {
+            // 超限直接给提示，不执行任何数据库查询
+            if ($me) {
+                $retryMin = (int) ceil($memberWindow / 60);
+                $notice = [
+                    'guest' => false,
+                    'hint' => '搜索太频繁，请稍后再试',
+                    'register' => false,
+                    'retry' => '或 ' . max(1, $retryMin) . ' 分钟后再试',
+                ];
+            } else {
+                $registerOpen = \Core\Schema::setting('register.enabled', '1') === '1';
+                $hint = trim($sv('search.guest_hint', '游客搜索次数已用完，注册会员可享更高搜索额度'));
+                if (! $registerOpen) {
+                    $hint = '游客搜索次数已用完，请稍后再试';
+                } elseif ($hint === '') {
+                    $hint = '游客搜索次数已用完，注册会员可享更高搜索额度';
+                }
+                $notice = [
+                    'guest' => true,
+                    'hint' => $hint,
+                    'register' => $registerOpen,
+                    'retry' => '或 ' . max(1, intdiv($guestWindow, 60)) . ' 分钟后再试',
+                ];
+            }
+        } else {
+            $total = \App\Search::count($filters);
+            if ($total > $maxResults) {
+                $total = $maxResults;
+                $truncated = true;
+            }
+            // 总数封顶后 paginate 自动把页码压回上限内，深翻页不会产生大 OFFSET
+            [$pg, $off, $lim] = array_values(Util::paginate($total, 15));
+            $results = \App\Search::threads($filters, $off, min($lim, max(0, $maxResults - $off)));
+        }
+    }
+
     $forums = \App\Forum::forums();
-    $view->page('search', compact('filters', 'results', 'pg', 'total', 'forums'), '搜索');
+    $view->page('search', compact('filters', 'results', 'pg', 'total', 'forums', 'notice', 'truncated'), '搜索');
 }
 
 /** 最新 / 热门 / 精华 */
@@ -208,6 +286,36 @@ function routeUpload(?array $me): void
     try {
         $att = \App\Attachment::upload((int) $me['id'], $_FILES['file'] ?? []);
         Util::json(['ok' => true, 'id' => $att['id'], 'url' => 'index.php?r=attachment.download&id=' . $att['id'], 'name' => $att['name']]);
+    } catch (\Throwable $e) {
+        Util::json(['ok' => false, 'error' => $e->getMessage()], 400);
+    }
+}
+
+/** 外链图片抓取转存（POST url）：与普通上传共用每人每小时 60 次的额度 */
+function routeUploadUrl(?array $me): void
+{
+    if (! $me) {
+        Util::json(['ok' => false, 'error' => '登录状态已失效，请刷新页面重新登录后再上传'], 401);
+    }
+    $key = 'upload:' . (int) $me['id'];
+    if (Throttle::tooMany($key, 60, 3600)) {
+        Util::json(['ok' => false, 'error' => '上传太频繁，请稍后再试'], 429);
+    }
+    Throttle::hit($key, 3600);
+    try {
+        $url = trim((string) Util::post('url', ''));
+        if ($url === '') {
+            throw new \InvalidArgumentException('请填写图片地址');
+        }
+        $att = \App\Attachment::uploadFromUrl((int) $me['id'], $url);
+        Util::json([
+            'ok' => true,
+            'id' => $att['id'],
+            'url' => 'index.php?r=attachment.download&id=' . $att['id'],
+            'name' => $att['name'],
+            'width' => $att['width'] ?? null,
+            'height' => $att['height'] ?? null,
+        ]);
     } catch (\Throwable $e) {
         Util::json(['ok' => false, 'error' => $e->getMessage()], 400);
     }

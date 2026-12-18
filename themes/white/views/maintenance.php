@@ -10,6 +10,12 @@ use Core\Util;
 use Core\Schema;
 $siteName = Schema::setting('site.name', '叙核 NucTalk');
 $note = Schema::setting('site.maintenance_note', '');
+// 维护页可能在库不可用时输出（恢复锁定期间），取不到站点 Logo 就退回字标
+try {
+    $siteLogo = \Core\Branding::url('logo');
+} catch (\Throwable $e) {
+    $siteLogo = '';
+}
 // 与错误页同理：维护页可能出现在任意路径上，资源路径按入口脚本所在目录算，
 // 否则深层地址下 CSS/图标会解析到不存在的目录（子目录部署也一并照顾）。
 $__dir = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'))), '/');
@@ -27,7 +33,11 @@ $__assets = $__dir . '/assets';
 </head>
 <body class="maint-body">
 <div class="maint-box">
+  <?php if ($siteLogo !== ''): ?>
+  <img class="maint-logo" src="<?= Util::e($__dir . '/' . ltrim($siteLogo, '/')) ?>" alt="<?= Util::e($siteName) ?>">
+<?php else: ?>
   <div class="maint-mark">叙</div>
+<?php endif ?>
   <h1>站点正在维护</h1>
   <p class="muted"><?= Util::e($note !== '' ? $note : '我们正在做一次短暂的调整，稍后就好。') ?></p>
   <p class="small faint">预计很快恢复，请稍后刷新本页。</p>

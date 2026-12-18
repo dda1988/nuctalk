@@ -4,11 +4,18 @@ if (! defined('NUCTALK_ROOT')) {
     http_response_code(404);
     exit;
 }
- /** @var string|null $error @var bool $needCaptcha @var bool $needVerify */ use Core\Util; use Core\Captcha; ?>
+ /** @var string|null $error @var bool $needCaptcha @var bool $needVerify */ use Core\Util; use Core\Captcha; use Core\Schema;
+$siteName = Schema::setting('site.name', '叙核 NucTalk');
+$siteLogo = \Core\Branding::url('logo');
+?>
 <div class="auth-wrap">
   <div class="auth-card">
     <div class="auth-head">
-      <span class="mark">叙</span>
+      <?php if ($siteLogo !== ''): ?>
+        <img class="auth-logo" src="<?= Util::e($siteLogo) ?>" alt="<?= Util::e($siteName) ?>">
+      <?php else: ?>
+        <span class="mark">叙</span>
+      <?php endif ?>
       <h1>注册</h1>
     </div>
     <?php if (! empty($needVerify)): ?>

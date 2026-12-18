@@ -16,11 +16,18 @@ if (! defined('NUCTALK_ROOT')) {
  * @var string|null $error
  */
 use Core\Util;
+use Core\Schema;
+$siteName = Schema::setting('site.name', '叙核 NucTalk');
+$siteLogo = \Core\Branding::url('logo');
 ?>
 <div class="auth-wrap">
   <div class="auth-card">
     <div class="auth-head">
-      <span class="mark">叙</span>
+      <?php if ($siteLogo !== ''): ?>
+        <img class="auth-logo" src="<?= Util::e($siteLogo) ?>" alt="<?= Util::e($siteName) ?>">
+      <?php else: ?>
+        <span class="mark">叙</span>
+      <?php endif ?>
       <h1>设置新密码</h1>
     </div>
     <p class="auth-sub">

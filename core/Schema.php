@@ -417,6 +417,16 @@ final class Schema
             'site.announcement_style' => 'slim',
             // 顶部导航菜单（JSON）。留空 = 用内置默认菜单（论坛/最新/热门/精华/标签）
             'site.nav_items' => '',
+            // 搜索限制：窗口计数（非固定间隔）。游客按 IP + 全站兜底池，会员按用户，版主可豁免
+            'search.guest_max' => '5',
+            'search.guest_window' => '600',
+            'search.member_max' => '30',
+            'search.member_window' => '60',
+            // 结果上限：同时封住深翻页；关键词上限：超长自动截断
+            'search.max_results' => '500',
+            'search.max_q_len' => '80',
+            'search.mod_exempt' => '1',
+            'search.guest_hint' => '游客搜索次数已用完，注册会员可享更高搜索额度',
         ];
     }
 
@@ -428,14 +438,14 @@ final class Schema
     {
         $mark = 'schema.defaults';
         // 每加一批新设置键就把这个数字 +1，升级时才会重新补齐（幂等，只补不覆盖）
-        if (self::setting($mark, '') === '10') {
+        if (self::setting($mark, '') === '11') {
             return;
         }
         $now = gmdate('Y-m-d H:i:s');
         foreach (self::settingDefaults() as $k => $v) {
             DB::insertIgnore('settings', ['key_name' => $k, 'value' => $v, 'updated_at' => $now]);
         }
-        self::saveSetting($mark, '10');
+        self::saveSetting($mark, '11');
     }
 
     public static function setting(string $key, string $default = ''): string

@@ -85,7 +85,10 @@ if (\Core\Schema::setting('site.maintenance', '0') === '1'
 $guestAllowed = [
     'user.login', 'user.register', 'user.logout', 'user.forgot', 'user.reset', 'user.verify',
     'captcha', 'robots', 'announcement.dismiss',
-    'brand', 'avatar.letter', 'avatar.serve',
+    'brand', 'avatar.letter', 'avatar.serve', 'emoji',
+    // 上传接口自己做登录检查并回 JSON（401）；不放进白名单会被游客闸门 302 成登录页 HTML，
+    // 前端只能报「服务器返回异常」而不是「登录已失效」。
+    'attachment.upload', 'attachment.upload_url',
     // 插件素材（首页轮播图等）：它是 <img src> 的子请求，必须放行，
     // 否则关掉游客浏览后首页会挂一串破图
     'plugin.asset',
@@ -102,7 +105,7 @@ if (! $me
 // 登录成功后不放行任何页面，只能改密码或退出——否则那串初始密码会一直有效。
 // 放行清单只留：改密页本身、退出、以及页面装饰类子请求（头像/素材），
 // 挡住它们会让改密页变成一堆破图。
-$pwForceAllowed = ['user.password.force', 'user.logout', 'plugin.asset', 'brand', 'avatar.letter', 'avatar.serve'];
+$pwForceAllowed = ['user.password.force', 'user.logout', 'plugin.asset', 'brand', 'avatar.letter', 'avatar.serve', 'emoji'];
 if ($me && (int) ($me['must_change_pw'] ?? 0) === 1 && ! in_array($route, $pwForceAllowed, true)) {
     Util::redirect('index.php?r=user.password.force');
 }
@@ -822,6 +825,11 @@ switch ($route) {
         require __DIR__ . '/app/ExtraRoutes.php';
         routeUpload($me);
         break;
+    case 'attachment.upload_url':
+        // 外链图片抓取转存（编辑器插入图片地址 / 粘贴清洗）：服务端抓取，避免跨域与防盗链
+        require __DIR__ . '/app/ExtraRoutes.php';
+        routeUploadUrl($me);
+        break;
     case 'attachment.download':
         require __DIR__ . '/app/ExtraRoutes.php';
         routeAttachmentDownload();
@@ -866,6 +874,10 @@ switch ($route) {
     case 'brand':
         // 站点 Logo / favicon 输出（设置里存的是文件名，见 Core\Branding）
         \Core\Branding::serve((string) Util::get('k', ''));
+        break;
+    case 'emoji':
+        // 自托管表情 SVG（Fluent Emoji Flat，随包、无外部请求；长缓存）
+        \Core\Emoji::serve((string) Util::get('c', ''));
         break;
     case 'plugin.asset':
         // 插件上传的公开素材（首页轮播图等）。data/ 整体禁读，所以走这里输出。

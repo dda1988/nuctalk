@@ -1010,6 +1010,23 @@ function coin_merge_pay(string $md, int $forumId = 0): string
         throw new \InvalidArgumentException('本版块不支持发布付费内容，请清空「付费可见内容」后再提交');
     }
 
+    // 新版编辑器回填时把 [pay] 收成一行「占位引用」（coin_editor_md），提交回来的是那行文字。
+    // 这里按占位行原位置换，位置不漂移，也不会把提示文字当成公开正文留下来。
+    $phRe = '/^[ \t]*>[ \t]*〔付费内容占位〕[^\n]*(?:\n+|$)/mu';
+    if (preg_match($phRe, $md)) {
+        // 先把占位之外可能残留的旧 [pay] 段去掉（必须在插入新块之前，否则会把新块一起清掉）
+        $work = preg_replace('/\[pay(?:=\d{1,6})?\][\s\S]*?\[\/pay\]/i', '', $md) ?? $md;
+        $donePh = false;
+        $phOut = preg_replace_callback($phRe, static function () use (&$donePh, $block): string {
+            if ($donePh) return '';
+            $donePh = true;
+            return $block === '' ? '' : $block . "\n\n";
+        }, $work);
+        if ($phOut === null) return $md;
+        $phOut = preg_replace("/\n{3,}/", "\n\n", $phOut) ?? $phOut;
+        return trim($phOut);
+    }
+
     $done = false;
     $out = preg_replace_callback(
         '/\[pay(?:=\d{1,6})?\][\s\S]*?\[\/pay\]/i',
@@ -1041,9 +1058,10 @@ function coin_editor_md(string $md): string
     $cur = coin_pay_extract($md);
     if ($cur['price'] <= 0) return $md;
 
-    // 这里回填到 Markdown 编辑器（纯文本框），不能塞 SVG，所以用文字标记代替 emoji。
-    $tip = '> 付费内容已收起：解锁价 ' . $cur['price'] . ' ' . coin_name()
-        . '，正文见下方「付费可见内容」区块。';
+    // 一个字面占位行：新版编辑器（富文本/源码切换）会把它序列化回 Markdown，
+    // 保存时 coin_merge_pay 按这个标记把付费段原位置换回去。改文案请同步改合并正则。
+    $tip = '> 〔付费内容占位〕付费内容已收起：解锁价 ' . $cur['price'] . ' ' . coin_name()
+        . '，正文见下方「付费可见内容」区块（保存时自动归位，勿删本行）。';
     $out = preg_replace('/\[pay(?:=\d{1,6})?\][\s\S]*?\[\/pay\]/i', $tip, $md);
     return $out ?? $md;
 }

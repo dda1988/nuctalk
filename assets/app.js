@@ -81,7 +81,48 @@
   function escText(s) {
     // 只转义会破坏 Markdown 结构的最小集合，中文标点保持原样。
     // 竖线必须在内：表格按 | 分割，字面 | 写成 \| 后由服务端还原成普通字符。
-    return s.replace(/([\\`*_~\[\]|])/g, '\\$1');
+    // 连续两个等号（==高亮== 语法）也转义，单个 = 不动，日常写算式不会多出反斜杠。
+    return s.replace(/([\\`*_~\[\]|])/g, '\\$1')
+      .replace(/={2,}/g, function (m) { return new Array(m.length + 1).join('\\='); })
+      // 付费段的 [pay=N] / [/pay] 标记保留原样（由货币插件在保存时识别并归位）
+      .replace(/\\\[(?:\/?pay(?:=\d{1,6})?)\\\]/gi, function (m) { return m.replace(/\\/g, ''); });
+  }
+
+  /* 语义色（9 个固定色名，与 Core\Markdown 的 [c=key] 对应） */
+  var COLOR_KEYS = ['red', 'orange', 'amber', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'];
+  var COLOR_HEX = {
+    red: '#dc2626', orange: '#c2410c', amber: '#b45309', green: '#15803d',
+    teal: '#0f766e', blue: '#1d4ed8', purple: '#6d28d9', pink: '#be185d', gray: '#475569'
+  };
+  var HILITE_HEX = '#fef08a';
+  function colorKeyFromCss(v) {
+    v = String(v || '').trim().toLowerCase();
+    if (!v) return '';
+    if (v.charAt(0) === '#') {
+      if (v.length === 4) v = '#' + v.charAt(1) + v.charAt(1) + v.charAt(2) + v.charAt(2) + v.charAt(3) + v.charAt(3);
+      if (v.length === 9) v = v.slice(0, 7); // #rrggbbaa → 取 rgb
+      for (var k in COLOR_HEX) if (COLOR_HEX[k].toLowerCase() === v) return k;
+      return '';
+    }
+    var m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(v);
+    if (!m) return '';
+    var hex = '#';
+    for (var i = 1; i <= 3; i++) {
+      var p = parseInt(m[i], 10).toString(16);
+      hex += p.length < 2 ? '0' + p : p;
+    }
+    for (var k2 in COLOR_HEX) if (COLOR_HEX[k2].toLowerCase() === hex) return k2;
+    return '';
+  }
+  function isHiliteCss(v) {
+    v = String(v || '').trim().toLowerCase();
+    if (!v) return false;
+    if (v.charAt(0) === '#') {
+      if (v.length === 4) v = '#' + v.charAt(1) + v.charAt(1) + v.charAt(2) + v.charAt(2) + v.charAt(3) + v.charAt(3);
+      return v.slice(0, 7) === HILITE_HEX;
+    }
+    var m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(v);
+    return !!m && (+m[1]) === 254 && (+m[2]) === 240 && (+m[3]) === 138;
   }
 
   function escHtml(s) {
@@ -136,7 +177,15 @@
     // 下划线在 Markdown 里没有原生语法，走自研的 [u] 子集（Core\Markdown 会还原成 <u>）
     if (tag === 'U') return wrapMd('[u]', inline(n));
     if (tag === 'CODE') { return '`' + (n.textContent || '') + '`'; }
+    // 高亮：==文字==
+    if (tag === 'MARK' && n.classList && n.classList.contains('hl')) {
+      var mk = inline(n);
+      return mk.trim() ? '==' + mk + '==' : mk;
+    }
     if (tag === 'IMG') {
+      // 表情图（Fluent SVG）→ :shortcode:；普通图片保留 src（站内附件是 attachment.download&id=..）
+      var emojiCode = n.getAttribute && n.getAttribute('data-emoji');
+      if (emojiCode) return ':' + emojiCode + ':';
       var alt = (n.getAttribute('alt') || '').replace(/[\[\]]/g, '');
       var md = '![' + alt + '](' + (n.getAttribute('src') || '') + ')';
       // 对齐/宽度：渲染层写成 data-*，这里还原成 ![alt](url){align=center width=60}
@@ -153,6 +202,30 @@
       var txt = inline(n).trim() || href;
       if (!href) return txt;
       return '[' + txt + '](' + href + ')';
+    }
+    if (tag === 'SPAN') {
+      if (n.classList && n.classList.contains('img-fail')) {
+        // 外链图抓取失败但保留了原地址：仍然写成标准图片 Markdown，避免正文丢图
+        var fSrc = n.getAttribute('data-src') || '';
+        if (fSrc) return '![' + (n.getAttribute('data-alt') || '').replace(/[\[\]]/g, '') + '](' + fSrc + ')';
+        return (n.textContent || '').replace(/^🖼\s*/, '');
+      }
+      // 上传中占位不进 Markdown；外链抓取等待中的占位若用户直接提交，退回保留外链地址，别把图弄丢
+      if (n.classList && n.classList.contains('up-wrap')) return '';
+      if (n.classList && n.classList.contains('ext-wait')) {
+        var wSrc = n.getAttribute('data-src') || '';
+        if (wSrc) return '![' + (n.getAttribute('data-alt') || '').replace(/[\[\]]/g, '') + '](' + wSrc + ')';
+        return '';
+      }
+      // 语义色：[c=key]…[/c]
+      if (n.classList) {
+        for (var ck = 0; ck < COLOR_KEYS.length; ck++) {
+          if (n.classList.contains('tc-' + COLOR_KEYS[ck])) {
+            var cInner = inline(n);
+            return cInner ? '[c=' + COLOR_KEYS[ck] + ']' + cInner + '[/c]' : '';
+          }
+        }
+      }
     }
     // 颜色 / 字号：工具栏生成的是 <font color|size>，回填渲染出来的则是 <span style>
     if (tag === 'FONT' || (tag === 'SPAN' && n.getAttribute('style'))) {
@@ -197,20 +270,29 @@
     var inner = inline(n);
     if (!inner) return null;
     var color = '';
+    var semantic = '';
     var size = 0;
+    var hl = false;
     if (n.nodeName === 'FONT') {
       color = toHex(n.getAttribute('color') || '');
       var sz = n.getAttribute('size');
       if (sz && FONT_IDX_PX[sz]) size = FONT_IDX_PX[sz];
     }
     if (!color && n.style && n.style.color) color = toHex(n.style.color);
+    if (color) {
+      semantic = colorKeyFromCss(color);
+      if (!semantic) semantic = '';
+    }
     if (!size && n.style && n.style.fontSize && /px$/i.test(n.style.fontSize)) {
       size = parseInt(n.style.fontSize, 10) || 0;
     }
-    if (!color && !size) return null;
+    if (n.style && n.style.backgroundColor && isHiliteCss(n.style.backgroundColor)) hl = true;
+    if (n.nodeName === 'FONT' && n.getAttribute('bgcolor') && isHiliteCss(n.getAttribute('bgcolor'))) hl = true;
+    if (!color && !size && !hl) return null;
     var out = inner;
     if (size) out = '[size=' + size + ']' + out + '[/size]';
-    if (color) out = '[color=' + color + ']' + out + '[/color]';
+    if (color) out = semantic ? '[c=' + semantic + ']' + out + '[/c]' : '[color=' + color + ']' + out + '[/color]';
+    if (hl) out = '==' + out + '==';
     return out;
   }
 
@@ -329,9 +411,13 @@
     }
     if (tag === 'HR') return '---';
     if (tag === 'TABLE') return tableMd(node);
-    // P / DIV / 其它块：默认按行内处理；但里面若还嵌着块级结构（旧数据里
-    // div 套 div 的隐藏块、浏览器挪进来的列表/代码块），inline() 会把整段
-    // 当普通文字输出，[hide] 标记随之消失 —— 这种按块递归一次。
+      // 服务端渲染的 <p>[pay=10]</p> / <p>[/pay]</p> 等标记行：原样返回，别被转义成普通文字
+      // （源码模式切回所见即所得时保留付费段；最终仍由货币插件在保存前合并/校验）
+      var ptxt = (node.textContent || '').trim();
+      if (/^\[pay(?:=\d{1,6})?\]$/i.test(ptxt) || /^\[\/pay\]$/i.test(ptxt)) return ptxt;
+      // P / DIV / 其它块：默认按行内处理；但里面若还嵌着块级结构（旧数据里
+      // div 套 div 的隐藏块、浏览器挪进来的列表/代码块），inline() 会把整段
+      // 当普通文字输出，[hide] 标记随之消失 —— 这种按块递归一次。
     if (node.querySelector && node.querySelector('[data-md-hide],table,pre,ul,ol,blockquote,h1,h2,h3,h4,h5,h6')) {
       return childrenMd(node);
     }
@@ -386,6 +472,10 @@
     var form = root.closest('form');
     var savedRange = null;
     var maxMb = parseInt(root.getAttribute('data-max-mb') || '8', 10);
+    var mode = 'rich';
+    var modeSwitch = root.querySelector('[data-mode-switch]');
+    var previewUrl = root.getAttribute('data-preview-url') || 'index.php?r=post.preview';
+    var switching = false;
 
     // 关掉 CSS 式加粗，让 execCommand 产出 <b> 而不是 style="font-weight:bold"，
     // 这样序列化器只需处理语义标签
@@ -396,13 +486,18 @@
     try { doc.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) { /* 同上 */ }
 
     function updateCount() {
-      if (count) count.textContent = (rich.innerText || '').replace(/\s/g, '').length;
+      var text = mode === 'source' ? (src.value || '') : (rich.innerText || '');
+      if (count) count.textContent = text.replace(/\s/g, '').length;
     }
     updateCount();
     rich.addEventListener('input', updateCount);
+    src.addEventListener('input', function () {
+      autoGrow();
+      updateCount();
+    });
 
     function syncSrc() {
-      src.value = toMarkdown(rich);
+      if (mode === 'rich') src.value = toMarkdown(rich);
       return src.value;
     }
 
@@ -466,6 +561,8 @@
     var urlInput = root.querySelector('[data-urlinput]');
     var imgurlPop = root.querySelector('[data-imgurlpop]');
     var imgurlInput = root.querySelector('[data-imgurlinput]');
+    var imgPop = root.querySelector('[data-imgpop]');
+    var imgWrap = root.querySelector('[data-imgwrap]');
     var colorPop = root.querySelector('[data-colorpop]');
     var colorWrap = root.querySelector('[data-colorwrap]');
     var colorSwatch = root.querySelector('[data-colorswatch]');
@@ -478,6 +575,11 @@
     function closeUrlPop() { if (urlPop) urlPop.classList.remove('on'); }
     function closeImgurlPop() { if (imgurlPop) imgurlPop.classList.remove('on'); }
     function closeColorPop() { if (colorPop) colorPop.classList.remove('on'); }
+    function closeImgPop() { if (imgPop) imgPop.classList.remove('on'); }
+    function closeEmojiPop() {
+      var ep = root.querySelector('[data-emoji]');
+      if (ep) ep.classList.remove('on');
+    }
     function closeTablePop() {
       if (tablePop) tablePop.classList.remove('on');
       if (tableGrid) {
@@ -486,6 +588,21 @@
         });
       }
     }
+    function closeAllPops() {
+      closeUrlPop();
+      closeImgurlPop();
+      closeColorPop();
+      closeImgPop();
+      closeEmojiPop();
+      closeTablePop();
+    }
+    // 弹层里的按钮按下时不要抢走编辑区焦点与选区（输入框保留默认行为）
+    Array.prototype.forEach.call(root.querySelectorAll('.color-pop, .img-pop, .emoji-pop'), function (p) {
+      p.addEventListener('mousedown', function (ev) {
+        if (ev.target && ev.target.nodeName === 'INPUT') return;
+        ev.preventDefault();
+      });
+    });
 
     /**
      * 把浮层挪回屏幕内。
@@ -503,20 +620,309 @@
       if (shift) pop.style.left = Math.round(shift) + 'px';
     }
 
-    /** 给选区上色；hex 为空表示取消颜色 */
-    function applyColor(hex) {
+    /** 源码区自适应高度 */
+    function autoGrow() {
+      if (mode !== 'source') return;
+      try {
+        src.style.height = 'auto';
+        var h = src.scrollHeight;
+        var min = parseInt(rich.style.minHeight || '', 10) || 230;
+        src.style.height = Math.max(min, h + 2) + 'px';
+      } catch (e) { /* ignore */ }
+    }
+
+    /** 在源码模式下往 textarea 光标处插文本（表情短码、图片 Markdown 等） */
+    function insertSourceText(text) {
+      focusSrc();
+      var s = src.selectionStart;
+      var e = src.selectionEnd;
+      if (typeof s !== 'number') { s = src.value.length; e = s; }
+      src.value = src.value.slice(0, s) + text + src.value.slice(e);
+      var pos = s + text.length;
+      try { src.selectionStart = src.selectionEnd = pos; } catch (err) { /* ignore */ }
+      src.focus();
+      autoGrow();
+      updateCount();
+    }
+    function focusSrc() {
+      if (doc.activeElement !== src) src.focus();
+    }
+
+    /**
+     * 把服务端渲染好的正文 HTML 整理成编辑器 DOM：
+     *  - .md-table-wrap 拆掉，表格加 data-md-table（表格工具条才认）
+     *  - 代码块「复制」按钮去掉（编辑器里没意义）
+     *  - 回复可见哨兵注释换成 data-md-hide，便于序列化成 [hide]…[/hide]
+     */
+    function adaptRich() {
+      Array.prototype.forEach.call(rich.querySelectorAll('.md-table-wrap'), function (w) {
+        var tbl = w.querySelector('table');
+        if (!tbl || !w.parentNode) return;
+        tbl.setAttribute('data-md-table', '');
+        w.parentNode.replaceChild(tbl, w);
+      });
+      Array.prototype.forEach.call(rich.querySelectorAll('table'), function (t) {
+        if (!t.hasAttribute('data-md-table')) t.setAttribute('data-md-table', '');
+      });
+      Array.prototype.forEach.call(rich.querySelectorAll('.code-copy, .hide-tag'), function (b) {
+        if (b.parentNode) b.parentNode.removeChild(b);
+      });
+      Array.prototype.forEach.call(rich.querySelectorAll('div.md-hide'), function (el) {
+        el.setAttribute('data-md-hide', '1');
+      });
+      // 去掉回复可见的哨兵注释（<!--HB1--> / <!--HE1-->）
+      var comments = [];
+      (function walkComments(n) {
+        Array.prototype.forEach.call(n.childNodes, function (c) {
+          if (c.nodeType === 8) comments.push(c);
+          else if (c.nodeType === 1) walkComments(c);
+        });
+      })(rich);
+      comments.forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
+    }
+
+    /** 渲染好的预览 HTML → 编辑器 DOM（不会执行脚本：先赋给临时 div 再取 innerHTML 之前已由服务端转义） */
+    function adaptPreviewHtml(html) {
+      var tmp = doc.createElement('div');
+      tmp.innerHTML = html || '';
+      Array.prototype.forEach.call(tmp.querySelectorAll('.md-table-wrap'), function (w) {
+        var tbl = w.querySelector('table');
+        if (!tbl || !w.parentNode) return;
+        tbl.setAttribute('data-md-table', '');
+        w.parentNode.replaceChild(tbl, w);
+      });
+      Array.prototype.forEach.call(tmp.querySelectorAll('table'), function (t) {
+        if (!t.hasAttribute('data-md-table')) t.setAttribute('data-md-table', '');
+      });
+      Array.prototype.forEach.call(tmp.querySelectorAll('.code-copy, .hide-tag'), function (b) {
+        if (b.parentNode) b.parentNode.removeChild(b);
+      });
+      Array.prototype.forEach.call(tmp.querySelectorAll('div.md-hide'), function (el) {
+        el.setAttribute('data-md-hide', '1');
+      });
+      var comments = [];
+      (function walkComments(n) {
+        Array.prototype.forEach.call(n.childNodes, function (c) {
+          if (c.nodeType === 8) comments.push(c);
+          else if (c.nodeType === 1) walkComments(c);
+        });
+      })(tmp);
+      comments.forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
+      return tmp.innerHTML;
+    }
+
+    /** 所见即所得 ⇄ 源码 切换 */
+    function switchMode(next) {
+      if (next !== 'source' && next !== 'rich') next = 'rich';
+      if (next === mode || switching) return;
+      if (modeSwitch) {
+        Array.prototype.forEach.call(modeSwitch.querySelectorAll('button[data-mode]'), function (b) {
+          var on = b.getAttribute('data-mode') === next;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      if (next === 'source') {
+        syncSrc();
+        mode = 'source';
+        root.classList.remove('is-rich');
+        root.classList.add('is-source');
+        closeAllPops();
+        hideImgTool();
+        hideTblTool();
+        rich.setAttribute('contenteditable', 'false');
+        autoGrow();
+        updateCount();
+        focusSrc();
+        try { src.setSelectionRange(src.value.length, src.value.length); } catch (e) { /* ignore */ }
+        toast('已切到源码模式 · 直接编辑 Markdown，提交时原样保存', 'info');
+        return;
+      }
+      // 源码 → 所见即所得：交给服务端渲染器解析（和发帖后看到的完全一致）
+      var md = src.value;
+      if (!md.trim()) {
+        mode = 'rich';
+        rich.innerHTML = '';
+        root.classList.remove('is-source');
+        root.classList.add('is-rich');
+        rich.setAttribute('contenteditable', 'true');
+        updateCount();
+        focusRich();
+        return;
+      }
+      switching = true;
+      root.classList.add('is-switching');
+      var fd = new FormData();
+      fd.append('_csrf', csrf());
+      fd.append('content', md);
+      fetch(previewUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.text().then(function (t) { return { code: r.status, text: t }; }); })
+        .then(function (res) {
+          var data = null;
+          try { data = JSON.parse(res.text); } catch (e) { data = null; }
+          if (!data) {
+            throw new Error(res.code === 401 || res.code === 302 ? '登录状态已失效，请刷新页面后重试' : '渲染服务返回异常');
+          }
+          if (!data.ok) throw new Error(data.error || '渲染失败');
+          rich.innerHTML = adaptPreviewHtml(data.html || '');
+          mode = 'rich';
+          root.classList.remove('is-source');
+          root.classList.add('is-rich');
+          rich.setAttribute('contenteditable', 'true');
+          updateCount();
+          focusRich();
+          savedRange = null;
+        })
+        .catch(function (err) {
+          toast((err && err.message ? err.message : '渲染失败') + '，仍停留在源码模式', 'err');
+        })
+        .then(function () {
+          switching = false;
+          root.classList.remove('is-switching');
+          if (mode === 'source') {
+            // 失败时把按钮状态改回源码
+            if (modeSwitch) {
+              Array.prototype.forEach.call(modeSwitch.querySelectorAll('button[data-mode]'), function (b) {
+                var on = b.getAttribute('data-mode') === 'source';
+                b.classList.toggle('on', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+              });
+            }
+          }
+        });
+    }
+
+    /** 把 execCommand 产生的内联颜色/背景样式归一化为语义 class（span.tc-* / mark.hl） */
+    function normalizeColors() {
+      var list = Array.prototype.slice.call(rich.querySelectorAll('span,font'));
+      list.forEach(function (el) {
+        if (!el.parentNode || !rich.contains(el)) return;
+        if (el.nodeName !== 'FONT' && !el.getAttribute('style')) return;
+        var ck = '';
+        var hl = false;
+        if (el.nodeName === 'FONT') {
+          ck = colorKeyFromCss(el.getAttribute('color') || el.style.color || '');
+          hl = isHiliteCss(el.style.backgroundColor || el.getAttribute('bgcolor') || '');
+        } else {
+          ck = colorKeyFromCss(el.style.color || '');
+          hl = isHiliteCss(el.style.backgroundColor || el.style.background || '');
+        }
+        if (!ck && !hl) {
+          // 保留旧版字号 [size] 与旧版非调色板颜色 [color=#hex] 的回填样式
+          var st = el.getAttribute('style') || '';
+          if (/font-size\s*:/i.test(st) || (el.nodeName === 'FONT' && !hl && (el.getAttribute('color') || el.getAttribute('size')))) return;
+          if (el.nodeName === 'SPAN' && /(?:^|;)\s*color\s*:\s*(#[0-9a-f]{3,8}|rgba?\()/i.test(st)) return;
+          var parent0 = el.parentNode;
+          while (el.firstChild) parent0.insertBefore(el.firstChild, el);
+          parent0.removeChild(el);
+          return;
+        }
+        // 嵌套同色系（在已有彩字里再改色）：不叠加 span，直接把外层语义色改成新颜色
+        var tcSel = COLOR_KEYS.map(function (k) { return '.tc-' + k; }).join(',');
+        var ancTc = el.parentNode && el.parentNode.closest ? el.parentNode.closest(tcSel) : null;
+        if (ck && ancTc && rich.contains(ancTc)) {
+          ancTc.className = 'tc-' + ck;
+          ck = '';
+        }
+        if (hl && el.parentNode && el.parentNode.closest && el.parentNode.closest('mark.hl')) hl = false;
+        var frag = doc.createDocumentFragment();
+        while (el.firstChild) frag.appendChild(el.firstChild);
+        var node = frag;
+        if (ck) {
+          var sp = doc.createElement('span');
+          sp.className = 'tc-' + ck;
+          sp.appendChild(node);
+          node = sp;
+        }
+        if (hl) {
+          var mk = doc.createElement('mark');
+          mk.className = 'hl';
+          mk.appendChild(node);
+          node = mk;
+        }
+        el.parentNode.replaceChild(node, el);
+      });
+    }
+
+    /** 给选区上语义色；key 必须是 9 个固定色名之一 */
+    function applyColor(key) {
+      var hex = COLOR_HEX[key];
+      if (!hex) return;
       restoreRange();
       focusRich();
-      // styleWithCSS=false 时 Chrome 会生成 <font color>，正好对应序列化规则
-      try { doc.execCommand('styleWithCSS', false, false); } catch (e) { /* ignore */ }
-      if (!hex) {
-        doc.execCommand('removeFormat');
-      } else {
-        doc.execCommand('foreColor', false, hex);
-      }
-      if (colorSwatch && hex) colorSwatch.style.borderBottomColor = hex;
+      try { doc.execCommand('styleWithCSS', false, true); } catch (e) { /* ignore */ }
+      try { doc.execCommand('foreColor', false, hex); } catch (e2) { /* ignore */ }
+      // 恢复关闭 CSS 式加粗，后续 bold/italic 才会继续产出 <b>/<i>
+      try { doc.execCommand('styleWithCSS', false, false); } catch (e3) { /* ignore */ }
+      // 有些浏览器会生成 <font color>，归一化时一并换成 span.tc-*
+      normalizeColors();
+      if (colorSwatch) colorSwatch.style.borderBottomColor = hex;
       updateCount();
       saveRange();
+      syncSrc();
+      closeColorPop();
+    }
+
+    /** 高亮选中文字；选区已在 mark.hl 内则取消（再点一次关闭） */
+    function applyHighlight() {
+      restoreRange();
+      focusRich();
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var range = sel.getRangeAt(0);
+      var marks = Array.prototype.slice.call(rich.querySelectorAll('mark.hl')).filter(function (el) {
+        return range.collapsed ? el.contains(range.startContainer) : range.intersectsNode(el);
+      });
+      if (marks.length) {
+        marks.forEach(function (el) {
+          var p = el.parentNode;
+          if (!p) return;
+          while (el.firstChild) p.insertBefore(el.firstChild, el);
+          p.removeChild(el);
+        });
+        rich.normalize();
+        focusRich();
+        updateCount();
+        saveRange();
+        syncSrc();
+        closeColorPop();
+        return;
+      }
+      try { doc.execCommand('styleWithCSS', false, true); } catch (e) { /* ignore */ }
+      var ok = false;
+      try { ok = doc.execCommand('hiliteColor', false, HILITE_HEX); } catch (e2) { ok = false; }
+      if (!ok) { try { doc.execCommand('backColor', false, HILITE_HEX); } catch (e3) { /* ignore */ } }
+      try { doc.execCommand('styleWithCSS', false, false); } catch (e4) { /* ignore */ }
+      normalizeColors();
+      focusRich();
+      updateCount();
+      saveRange();
+      syncSrc();
+      closeColorPop();
+    }
+
+    /** 清除选中文字上的语义色与高亮 */
+    function clearColorFormat() {
+      restoreRange();
+      focusRich();
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var range = sel.getRangeAt(0);
+      var selector = COLOR_KEYS.map(function (k) { return '.tc-' + k; }).join(',') + ',mark.hl';
+      var targets = Array.prototype.slice.call(rich.querySelectorAll(selector)).filter(function (el) {
+        return range.collapsed ? el.contains(range.startContainer) : range.intersectsNode(el);
+      });
+      targets.forEach(function (el) {
+        var p = el.parentNode;
+        if (!p) return;
+        while (el.firstChild) p.insertBefore(el.firstChild, el);
+        p.removeChild(el);
+      });
+      rich.normalize();
+      focusRich();
+      updateCount();
+      saveRange();
+      syncSrc();
       closeColorPop();
     }
 
@@ -669,6 +1075,11 @@
       if (!btn || !root.contains(btn)) return;
       var act = btn.getAttribute('data-act');
       ev.preventDefault();
+      // 源码模式下工具栏的富文本命令无处可用；表情仍允许点（插入 :shortcode:）
+      if (mode === 'source' && act !== 'emoji') {
+        toast('源码模式下直接写 Markdown，切回「所见即所得」再用格式按钮', 'info');
+        return;
+      }
       focusRich();
 
       switch (act) {
@@ -693,6 +1104,8 @@
           }
           break;
         case 'clear':
+          // 先清语义色/高亮（removeFormat 不认识 class），再走原来的 removeFormat
+          clearColorFormat();
           doc.execCommand('removeFormat');
           try { doc.execCommand('formatBlock', false, '<p>'); } catch (e) { /* ignore */ }
           // removeFormat 对 <font> 有时不管用，这里补一刀，颜色字号才真的清干净
@@ -708,6 +1121,10 @@
           break;
         case 'color':
           saveRange();
+          closeUrlPop();
+          closeTablePop();
+          closeImgPop();
+          closeEmojiPop();
           if (colorPop) {
             colorPop.classList.toggle('on');
             if (colorPop.classList.contains('on')) placePop(colorPop);
@@ -715,14 +1132,34 @@
           break;
         case 'link':
           saveRange();
+          closeColorPop();
           closeImgurlPop();
+          closeTablePop();
+          closeImgPop();
+          closeEmojiPop();
           if (urlPop) {
             urlPop.classList.add('on');
             placePop(urlPop);
             if (urlInput) { urlInput.value = 'https://'; urlInput.focus(); urlInput.select(); }
           }
           break;
+        case 'image':
+          saveRange();
+          closeColorPop();
+          closeUrlPop();
+          closeTablePop();
+          closeEmojiPop();
+          if (imgPop) {
+            imgPop.classList.toggle('on');
+            if (imgPop.classList.contains('on')) placePop(imgPop);
+          }
+          break;
         case 'emoji':
+          saveRange();
+          closeColorPop();
+          closeUrlPop();
+          closeImgPop();
+          closeTablePop();
           var pop = root.querySelector('[data-emoji]');
           if (pop) {
             pop.classList.toggle('on');
@@ -733,6 +1170,16 @@
       updateCount();
       saveRange();
     });
+
+    // 所见即所得 ⇄ 源码 切换按钮
+    if (modeSwitch) {
+      modeSwitch.addEventListener('click', function (ev) {
+        var mb = ev.target.closest ? ev.target.closest('button[data-mode]') : null;
+        if (!mb || !modeSwitch.contains(mb)) return;
+        ev.preventDefault();
+        switchMode(mb.getAttribute('data-mode'));
+      });
+    }
 
     if (urlPop && urlInput) {
       function applyLink() {
@@ -757,35 +1204,146 @@
       });
     }
 
-    /* 外链图片：工具栏按钮和编辑区底部的「外链图片」都走这个弹层。
-     * 只校验协议（http/https），不预加载图片 —— 有些图床禁止跨站引用，预加载失败会误导用户；
-     * 真正的渲染交给服务端 Markdown，它还会再走一次 safeUrl。 */
+    /* 图片地址：插入后由服务端抓取并转存为站内附件（attachment.upload_url）。
+     * 这样外链图不会因为防盗链/跨站失效，也能和对象存储图床插件走同一套归档流程。 */
     function openImgurlPop() {
       saveRange();
       if (!imgurlPop) return;
       closeUrlPop();
       closeColorPop();
       closeTablePop();
+      closeImgPop();
+      closeEmojiPop();
       imgurlPop.classList.add('on');
       placePop(imgurlPop);
       if (imgurlInput) { imgurlInput.focus(); imgurlInput.select(); }
     }
 
+    /** 图片地址规范化：只接受 http/https（协议相对补 https） */
+    function validImgUrl(raw) {
+      var url = String(raw || '').trim();
+      if (!url) return '';
+      if (url.indexOf('//') === 0) url = 'https:' + url;
+      if (!/^https?:\/\//i.test(url)) return '';
+      if (/\s/.test(url)) return '';
+      return url;
+    }
+
+    var extSeq = 0;
+
+    /** 请求服务端抓取并转存；返回 Promise<{id,url,...}> */
+    function requestUploadUrl(url) {
+      var fd = new FormData();
+      fd.append('_csrf', csrf());
+      fd.append('url', url);
+      return fetch('index.php?r=attachment.upload_url', { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.text().then(function (t) { return { code: r.status, text: t }; }); })
+        .then(function (res) {
+          var data = null;
+          try { data = JSON.parse(res.text); } catch (e) { data = null; }
+          if (!data) {
+            throw new Error(res.code === 401 || res.code === 302
+              ? '登录状态已失效，请刷新页面后重新登录'
+              : '服务器返回异常（HTTP ' + res.code + '）');
+          }
+          if (!data.ok) throw new Error(data.error || '图片抓取失败');
+          return data;
+        });
+    }
+
+    function imgFailBox(alt, url) {
+      var s = doc.createElement('span');
+      s.className = 'img-fail';
+      s.setAttribute('contenteditable', 'false');
+      s.setAttribute('data-src', url);
+      s.setAttribute('data-alt', alt || '');
+      s.textContent = '🖼 外链图片未转存 · 已保留外链地址';
+      return s;
+    }
+
+    /** 把等待占位替换成抓取结果（成功=站内附件图，失败=保留外链地址的提示块） */
+    function resolveImgWait(el, url, alt) {
+      if (!el || !el.parentNode) return Promise.resolve(false);
+      return requestUploadUrl(url).then(function (data) {
+        rememberId(data.id);
+        var img = doc.createElement('img');
+        img.setAttribute('src', data.url || ('index.php?r=attachment.download&id=' + data.id));
+        img.setAttribute('alt', alt || '');
+        img.setAttribute('loading', 'lazy');
+        if (el.parentNode) el.parentNode.replaceChild(img, el);
+        syncSrc();
+        updateCount();
+        return true;
+      }).catch(function (err) {
+        if (el.parentNode) el.parentNode.replaceChild(imgFailBox(alt, url), el);
+        toast((err && err.message ? err.message : '图片抓取失败') + '，已保留外链地址', 'err');
+        syncSrc();
+        updateCount();
+        return false;
+      });
+    }
+
+    /** 依次处理一批外链图占位（粘贴清洗 / 图片地址插入共用） */
+    function runImgJobs(jobs) {
+      if (!jobs || !jobs.length || mode !== 'rich') return;
+      var i = 0;
+      var ok = 0;
+      var fail = 0;
+      function step() {
+        if (i >= jobs.length) {
+          if (ok) toast('已抓取并转存 ' + ok + ' 张图片为站内附件', 'ok');
+          if (fail) toast('有 ' + fail + ' 张图片未能转存：已保留外链地址', 'warn');
+          syncSrc();
+          updateCount();
+          return;
+        }
+        var j = jobs[i++];
+        var el = rich.querySelector('[data-ext-id="' + j.id + '"]');
+        if (!el) { step(); return; }
+        resolveImgWait(el, j.url, j.alt).then(function (good) {
+          if (good) ok++; else fail++;
+          setTimeout(step, 60);
+        });
+      }
+      step();
+    }
+
     function applyImgUrl() {
-      var url = (imgurlInput ? imgurlInput.value : '').trim();
-      if (!url) { closeImgurlPop(); return; }
-      if (/\s/.test(url) || !/^(https?:)?\/\//i.test(url)) {
+      var url = validImgUrl(imgurlInput ? imgurlInput.value : '');
+      if (!url) {
         toast('请粘贴以 http:// 或 https:// 开头的图片地址', 'err');
         if (imgurlInput) imgurlInput.focus();
         return;
       }
-      var safe = escHtml(url).replace(/"/g, '&quot;');
-      insertHtml('<img src="' + safe + '" alt="">');
+      var altInput = root.querySelector('[data-imgaltinput]');
+      var alt = (altInput ? altInput.value : '').trim().replace(/[\[\]]/g, '').slice(0, 80);
       closeImgurlPop();
-      updateCount();
+      if (mode === 'source') {
+        focusSrc();
+        toast('正在抓取图片并转存…', 'info');
+        requestUploadUrl(url).then(function (data) {
+          rememberId(data.id);
+          insertSourceText('![' + alt + '](index.php?r=attachment.download&id=' + data.id + ')');
+          if (imgurlInput) imgurlInput.value = '';
+          if (altInput) altInput.value = '';
+          toast('图片已抓取并转存为站内附件', 'ok');
+        }).catch(function (err) {
+          insertSourceText('![' + alt + '](' + url + ')');
+          if (imgurlInput) imgurlInput.value = '';
+          if (altInput) altInput.value = '';
+          toast((err && err.message ? err.message : '图片抓取失败') + '，已插入外链地址', 'err');
+        });
+        return;
+      }
       saveRange();
-      syncSrc();
-      toast('外链图片已插入 · 点图片可调对齐和宽度', 'ok');
+      var wid = 'w' + (++extSeq);
+      insertHtml('<span class="ext-wait" contenteditable="false" data-ext-id="' + wid + '" data-src="'
+        + escHtml(url).replace(/"/g, '&quot;') + '" data-alt="' + escHtml(alt).replace(/"/g, '&quot;')
+        + '">正在抓取图片并转存…</span>');
+      if (imgurlInput) imgurlInput.value = '';
+      if (altInput) altInput.value = '';
+      toast('正在抓取图片并转存为站内附件…', 'info');
+      runImgJobs([{ id: wid, url: url, alt: alt }]);
     }
 
     if (imgurlPop && imgurlInput) {
@@ -793,12 +1351,19 @@
       var imgurlCancel = imgurlPop.querySelector('[data-imgurlcancel]');
       if (imgurlCancel) imgurlCancel.addEventListener('click', function () {
         closeImgurlPop();
-        if (rich) rich.focus();
+        if (mode === 'source') src.focus(); else rich.focus();
       });
       imgurlInput.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter') { ev.preventDefault(); applyImgUrl(); }
         if (ev.key === 'Escape') closeImgurlPop();
       });
+      var imgAltInput = root.querySelector('[data-imgaltinput]');
+      if (imgAltInput) {
+        imgAltInput.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') { ev.preventDefault(); applyImgUrl(); }
+          if (ev.key === 'Escape') closeImgurlPop();
+        });
+      }
     }
 
     // 编辑区底部那个「外链图片」按钮（不是 .tool，单独的打开入口）；再点一次收起
@@ -810,27 +1375,47 @@
       openImgurlPop();
     });
 
+    // 图片工具按钮弹出的两项菜单：上传本地图片 / 插入图片地址
+    root.addEventListener('click', function (ev) {
+      var item = ev.target.closest ? ev.target.closest('[data-img-upload],[data-img-url]') : null;
+      if (!item || !root.contains(item) || !imgPop || !imgPop.contains(item)) return;
+      ev.preventDefault();
+      closeImgPop();
+      if (item.hasAttribute('data-img-upload')) {
+        var fi = root.querySelector('[data-image-file]');
+        if (!fi) { toast('本站已关闭图片上传', 'warn'); return; }
+        saveRange();
+        fi.click();
+      } else {
+        openImgurlPop();
+      }
+    });
+    doc.addEventListener('click', function (ev) {
+      if (!imgPop || !imgPop.classList.contains('on')) return;
+      if (imgPop.contains(ev.target)) return;
+      if (imgWrap && imgWrap.contains(ev.target)) return;
+      closeImgPop();
+    });
+
     // 点空白处收起外链图片弹层（和颜色、表格弹层一致）；焦点不在输入框时按 Esc 也收
     doc.addEventListener('click', function (ev) {
       if (!imgurlPop || !imgurlPop.classList.contains('on')) return;
       if (imgurlPop.contains(ev.target)) return;
-      if (ev.target.closest && ev.target.closest('[data-imgurl-open]')) return;
+      if (ev.target.closest && ev.target.closest('[data-imgurl-open],[data-img-url]')) return;
       closeImgurlPop();
     });
     doc.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' && imgurlPop && imgurlPop.classList.contains('on')) closeImgurlPop();
     });
 
-    /* 颜色：预设色 + 取色器；点空白处收起 */
+    /* 颜色：9 色语义调色板 + 高亮 + 清除；点空白处收起 */
     if (colorPop) {
       colorPop.addEventListener('click', function (ev) {
-        var dot = ev.target.closest('[data-color]');
-        if (dot) { ev.preventDefault(); applyColor(dot.getAttribute('data-color') || ''); return; }
+        var sw = ev.target.closest('[data-color]');
+        if (sw) { ev.preventDefault(); applyColor(sw.getAttribute('data-color') || ''); return; }
+        if (ev.target.closest('[data-highlight]')) { ev.preventDefault(); applyHighlight(); return; }
+        if (ev.target.closest('[data-colorclear]')) { ev.preventDefault(); clearColorFormat(); return; }
       });
-      var custom = colorPop.querySelector('[data-colorcustom]');
-      if (custom) {
-        custom.addEventListener('change', function () { applyColor(toHex(custom.value)); });
-      }
     }
     doc.addEventListener('click', function (ev) {
       if (!colorPop || !colorPop.classList.contains('on')) return;
@@ -851,15 +1436,50 @@
       });
     }
 
-    /* 表情 */
+    /* 表情：分组标签 + 自托管 SVG 表情 / 颜文字。
+     * 富文本模式插入带 data-emoji 的 <img>（所见即所得，序列化回 :code:）；
+     * 源码模式直接插入 :code: 短码。 */
     var emojiPop = root.querySelector('[data-emoji]');
     if (emojiPop) {
       emojiPop.addEventListener('click', function (ev) {
-        var b = ev.target.closest('button[data-code]');
-        if (!b) return;
-        ev.preventDefault();
-        insertText(b.getAttribute('data-code') + ' ');
-        emojiPop.classList.remove('on');
+        var tab = ev.target.closest('button[data-emoji-tab]');
+        if (tab) {
+          ev.preventDefault();
+          var id = tab.getAttribute('data-emoji-tab') || '';
+          Array.prototype.forEach.call(emojiPop.querySelectorAll('button[data-emoji-tab]'), function (b) {
+            var on = b === tab;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          Array.prototype.forEach.call(emojiPop.querySelectorAll('[data-emoji-panel]'), function (p) {
+            p.hidden = p.getAttribute('data-emoji-panel') !== id;
+          });
+          return;
+        }
+        var eb = ev.target.closest('button[data-emoji-code]');
+        if (eb) {
+          ev.preventDefault();
+          var code = eb.getAttribute('data-emoji-code') || '';
+          if (mode === 'source') {
+            insertSourceText(':' + code + ':');
+          } else {
+            saveRange();
+            insertHtml('<img class="emoji" data-emoji="' + escHtml(code).replace(/"/g, '&quot;')
+              + '" src="' + escHtml('index.php?r=emoji&c=' + encodeURIComponent(code))
+              + '" alt=":' + escHtml(code) + ':">');
+            syncSrc();
+          }
+          emojiPop.classList.remove('on');
+          return;
+        }
+        var kb = ev.target.closest('button[data-kaomoji]');
+        if (kb) {
+          ev.preventDefault();
+          var kao = kb.getAttribute('data-kaomoji') || '';
+          if (mode === 'source') insertSourceText(kao);
+          else { saveRange(); insertText(kao); syncSrc(); }
+          emojiPop.classList.remove('on');
+        }
       });
       doc.addEventListener('click', function (ev) {
         if (!emojiPop.classList.contains('on')) return;
@@ -868,7 +1488,302 @@
       });
     }
 
-    /* 粘贴：图片走上传，其余按纯文本插入（不带外部样式，Markdown 才干净） */
+    /* ---------------------------------------------------- 粘贴清洗
+     * 兼容常见的论坛帖子 / 网页 / Word 剪贴板 HTML：
+     *  - 只保留语义标签（段落/标题/引用/列表/表格/代码/粗斜下划线删除线/链接/图片）
+     *  - 去掉脚本、样式、内联样式、class/id、事件属性
+     *  - Discuz 的 .blockcode 代码块还原成 <pre><code>
+     *  - 外链图片交给服务端抓取转存；抓取失败保留外链地址（img-fail，提交时写成标准图片语法）
+     *  - 相对/不完整图片地址：提示并保留占位，不猜地址
+     *  - 不做任何外部站点导入，只清洗这一次粘贴进来的内容
+     */
+    function preTextOf(n) {
+      var out = '';
+      (function walk(x) {
+        Array.prototype.forEach.call(x.childNodes, function (c) {
+          if (c.nodeType === 3) { out += c.nodeValue; return; }
+          if (c.nodeType !== 1) return;
+          if (c.nodeName === 'BR') { out += '\n'; return; }
+          if (/^(DIV|P|LI|TR)$/.test(c.nodeName)) {
+            if (out && !/\n$/.test(out)) out += '\n';
+            walk(c);
+            out += '\n';
+            return;
+          }
+          walk(c);
+        });
+      })(n);
+      return out.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
+    }
+    function resolveAbsUrl(raw, base) {
+      try { return new URL(raw, base || location.href).href; } catch (e) { return ''; }
+    }
+    function isPlaceholderImg(v) {
+      return /none\.gif|loading\.gif|spacer\.gif|about:blank|^data:image\/gif;base64,R0lGODlhAQAB/i.test(v);
+    }
+    function sameOriginAttachment(v) {
+      try {
+        var u = new URL(v, location.href);
+        return u.origin === location.origin && /\/index\.php$/i.test(u.pathname)
+          && /(?:^\?|&)r=attachment\.(?:download|file)(?:&|$)/i.test(u.search);
+      } catch (e) { return false; }
+    }
+    function pasteFailBox(text) {
+      var s = doc.createElement('span');
+      s.className = 'img-fail';
+      s.setAttribute('contenteditable', 'false');
+      s.textContent = '🖼 ' + text;
+      return s;
+    }
+    function sanitizePastedHtml(html) {
+      var parsed = null;
+      try { parsed = new DOMParser().parseFromString(html, 'text/html'); } catch (e) { parsed = null; }
+      if (!parsed || !parsed.body) return { html: '', jobs: [] };
+      var root = parsed.querySelector('[id^="postmessage_"]') || parsed.querySelector('td.t_f')
+        || parsed.querySelector('.t_f') || parsed.body;
+      // 先去危险/无意义节点
+      Array.prototype.forEach.call(parsed.querySelectorAll(
+        'script,style,noscript,iframe,object,embed,link,meta,form,input,button,select,textarea,svg,canvas,video,audio,map,area'
+      ), function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+      // 论坛模板噪声
+      Array.prototype.forEach.call(root.querySelectorAll('.pstatus,.pi,.jammer,.blockcode-title,.quote_title,.quote-title,.code-copy,.hide-tag,.hide-gate'), function (n) {
+        if (n.parentNode) n.parentNode.removeChild(n);
+      });
+
+      var out = doc.createElement('div');
+      var jobs = [];
+      var jobSeq = 0;
+      var base = '';
+
+      function walkChildren(node, parent) {
+        Array.prototype.forEach.call(node.childNodes, function (c) { walk(c, parent); });
+      }
+      function walk(node, parent) {
+        if (node.nodeType === 3) {
+          var t = (node.nodeValue || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ');
+          if (!t) return;
+          if (!t.trim()) {
+            var last = parent.lastChild;
+            if (last && last.nodeType === 3 && !/\s$/.test(last.nodeValue)) last.nodeValue += ' ';
+            else if (last) parent.appendChild(doc.createTextNode(' '));
+            return;
+          }
+          parent.appendChild(doc.createTextNode(t));
+          return;
+        }
+        if (node.nodeType !== 1) return;
+        var tag = node.nodeName;
+        if (node.classList && node.classList.contains('blockcode')) {
+          var lis = node.querySelectorAll('li');
+          var codeTxt = lis.length
+            ? Array.prototype.map.call(lis, function (li) { return li.textContent.replace(/\s+$/, ''); }).join('\n')
+            : node.textContent.trim();
+          var pre = doc.createElement('pre');
+          var cd = doc.createElement('code');
+          cd.textContent = codeTxt;
+          pre.appendChild(cd);
+          parent.appendChild(pre);
+          return;
+        }
+        if (tag === 'IMG') {
+          if (node.getAttribute('data-emoji')) {
+            var ec = node.getAttribute('data-emoji');
+            var em = doc.createElement('img');
+            em.className = 'emoji';
+            em.setAttribute('data-emoji', ec);
+            em.setAttribute('src', 'index.php?r=emoji&c=' + encodeURIComponent(ec));
+            em.setAttribute('alt', ':' + ec + ':');
+            parent.appendChild(em);
+            return;
+          }
+          var alt = (node.getAttribute('alt') || '').trim().replace(/[\[\]]/g, '').slice(0, 80);
+          var cands = ['data-original', 'data-src', 'zoomfile', 'file', 'src'];
+          var raw = '';
+          cands.forEach(function (a) {
+            var v = (node.getAttribute(a) || '').trim();
+            if (!raw && v && !isPlaceholderImg(v)) raw = v;
+          });
+          if (!raw) { parent.appendChild(pasteFailBox('图片地址不完整')); return; }
+          if (sameOriginAttachment(raw)) {
+            var keep = doc.createElement('img');
+            keep.setAttribute('src', raw);
+            keep.setAttribute('alt', alt);
+            parent.appendChild(keep);
+            return;
+          }
+          var abs = /^data:image\//i.test(raw) ? '' : resolveAbsUrl(raw, base);
+          if (!/^https?:\/\//i.test(abs)) {
+            parent.appendChild(pasteFailBox('图片未能转存（地址不完整）· 可重新复制含图正文'));
+            return;
+          }
+          var wid = 'p' + (++extSeq) + '-' + (++jobSeq);
+          var wait = doc.createElement('span');
+          wait.className = 'ext-wait';
+          wait.setAttribute('contenteditable', 'false');
+          wait.setAttribute('data-ext-id', wid);
+          wait.setAttribute('data-src', abs);
+          wait.setAttribute('data-alt', alt);
+          wait.textContent = '正在抓取图片并转存…';
+          jobs.push({ id: wid, url: abs, alt: alt });
+          parent.appendChild(wait);
+          return;
+        }
+        if (tag === 'BR') { parent.appendChild(doc.createElement('br')); return; }
+        if (tag === 'HR') { parent.appendChild(doc.createElement('hr')); return; }
+        if (tag === 'B' || tag === 'STRONG') {
+          var b = doc.createElement('strong'); walkChildren(node, b);
+          if (b.textContent.trim() || b.querySelector('img')) parent.appendChild(b);
+          return;
+        }
+        if (tag === 'I' || tag === 'EM') {
+          var i = doc.createElement('em'); walkChildren(node, i);
+          if (i.textContent.trim() || i.querySelector('img')) parent.appendChild(i);
+          return;
+        }
+        if (tag === 'S' || tag === 'DEL' || tag === 'STRIKE') {
+          var s = doc.createElement('s'); walkChildren(node, s);
+          if (s.textContent.trim() || s.querySelector('img')) parent.appendChild(s);
+          return;
+        }
+        if (tag === 'U' || tag === 'INS') {
+          var u = doc.createElement('u'); walkChildren(node, u);
+          if (u.textContent.trim() || u.querySelector('img')) parent.appendChild(u);
+          return;
+        }
+        if (tag === 'CODE') {
+          var c = doc.createElement('code');
+          c.textContent = node.textContent || '';
+          parent.appendChild(c);
+          return;
+        }
+        if (tag === 'PRE') {
+          var p2 = doc.createElement('pre');
+          var c2 = doc.createElement('code');
+          c2.textContent = preTextOf(node);
+          p2.appendChild(c2);
+          parent.appendChild(p2);
+          return;
+        }
+        if (tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'H5' || tag === 'H6') {
+          var h = doc.createElement(tag.toLowerCase());
+          walkChildren(node, h);
+          if (h.textContent.trim() || h.querySelector('img')) parent.appendChild(h);
+          return;
+        }
+        if (tag === 'BLOCKQUOTE') {
+          var q = doc.createElement('blockquote'); walkChildren(node, q);
+          if (q.textContent.trim() || q.querySelector('img,p,ul,ol')) parent.appendChild(q);
+          return;
+        }
+        if (tag === 'UL' || tag === 'OL') {
+          var l = doc.createElement(tag.toLowerCase()); walkChildren(node, l);
+          parent.appendChild(l);
+          return;
+        }
+        if (tag === 'LI') {
+          var li = doc.createElement('li'); walkChildren(node, li);
+          if (li.textContent.trim() || li.querySelector('img')) parent.appendChild(li);
+          return;
+        }
+        if (tag === 'TABLE' || tag === 'THEAD' || tag === 'TBODY' || tag === 'TFOOT' || tag === 'TR' || tag === 'TD' || tag === 'TH') {
+          var te = doc.createElement(tag === 'TFOOT' ? 'tbody' : tag.toLowerCase());
+          walkChildren(node, te);
+          if (tag === 'TABLE') {
+            if (te.querySelector('tr')) parent.appendChild(te);
+          } else {
+            parent.appendChild(te);
+          }
+          return;
+        }
+        if (tag === 'A') {
+          var rawHref = (node.getAttribute('href') || '').trim();
+          if (!rawHref || /^(javascript|vbscript|data):/i.test(rawHref) || /^#/.test(rawHref)
+            || /attachment\.php|mod=attachment/i.test(rawHref)) {
+            walkChildren(node, parent);
+            return;
+          }
+          var href = /^(https?:|mailto:|tel:)/i.test(rawHref) ? rawHref : resolveAbsUrl(rawHref, base);
+          if (!/^(https?:|mailto:|tel:)/i.test(href)) { walkChildren(node, parent); return; }
+          var a = doc.createElement('a');
+          a.setAttribute('href', href);
+          if (/^https?:/i.test(href)) {
+            a.setAttribute('target', '_blank');
+            a.setAttribute('rel', 'noopener nofollow');
+          }
+          walkChildren(node, a);
+          if (a.textContent.trim() || a.querySelector('img')) parent.appendChild(a);
+          return;
+        }
+        if (tag === 'P') {
+          var pp = doc.createElement('p'); walkChildren(node, pp);
+          if (pp.textContent.trim() || pp.querySelector('img,.img-fail,.ext-wait')) parent.appendChild(pp);
+          return;
+        }
+        if (tag === 'DIV') {
+          if (node.querySelector('p,div,ul,ol,blockquote,table,pre,h1,h2,h3,h4,h5,h6')) {
+            walkChildren(node, parent);
+            return;
+          }
+          if (!node.textContent.trim() && !node.querySelector('img')) return;
+          var pd = doc.createElement('p'); walkChildren(node, pd);
+          if (pd.textContent.trim() || pd.querySelector('img,.img-fail,.ext-wait')) parent.appendChild(pd);
+          return;
+        }
+        // 其它标签（span/font/section/small/center 等）：剥掉标签保留内容
+        walkChildren(node, parent);
+      }
+
+      walkChildren(root, out);
+
+      // 把散落的行内节点收进 <p>；顶层块级节点保持原样
+      var kids = Array.prototype.slice.call(out.childNodes);
+      out.innerHTML = '';
+      var run = [];
+      function flushRun() {
+        if (!run.length) return;
+        var hasContent = run.some(function (n) {
+          return (n.nodeType === 1 && n.nodeName !== 'BR') || (n.nodeType === 3 && n.data.trim());
+        });
+        if (!hasContent) { run = []; return; }
+        var p = doc.createElement('p');
+        run.forEach(function (n) { p.appendChild(n); });
+        while (p.lastChild && p.lastChild.nodeName === 'BR') p.removeChild(p.lastChild);
+        if (p.textContent.trim() || p.querySelector('img,.img-fail,.ext-wait')) out.appendChild(p);
+        run = [];
+      }
+      kids.forEach(function (n) {
+        if (n.nodeType === 1 && /^(P|H1|H2|H3|H4|H5|H6|BLOCKQUOTE|UL|OL|PRE|HR|TABLE)$/.test(n.nodeName)) {
+          flushRun();
+          if (n.nodeName === 'P' && !n.textContent.trim() && !n.querySelector('img,.img-fail,.ext-wait,br')) return;
+          out.appendChild(n);
+          return;
+        }
+        run.push(n);
+      });
+      flushRun();
+      // 去掉尾部空段落
+      while (out.lastChild && out.lastChild.nodeName === 'P'
+        && !out.lastChild.textContent.trim() && !out.lastChild.querySelector('img,.img-fail,.ext-wait')) {
+        out.removeChild(out.lastChild);
+      }
+      return { html: out.innerHTML, jobs: jobs };
+    }
+
+    /** 连续两次回车形成的多段文本：按段落插入；单行/无空行时保持行内换行 */
+    function insertPlainText(text) {
+      text = String(text || '').replace(/\r\n?/g, '\n');
+      if (text === '') return;
+      if (/\n[ \t]*\n/.test(text)) {
+        var paras = text.split(/\n[ \t]*\n+/).filter(function (p) { return p.trim() !== ''; });
+        var html = paras.map(function (p) { return '<p>' + escHtml(p).replace(/\n/g, '<br>') + '</p>'; }).join('');
+        insertHtml(html || '<br>');
+      } else {
+        insertHtml(escHtml(text).replace(/\n/g, '<br>'));
+      }
+      updateCount();
+    }
+
+    /* 粘贴：图片文件走上传，HTML 走清洗 + 外链图抓取转存，纯文本保留原样 */
     rich.addEventListener('paste', function (ev) {
       var dt = ev.clipboardData;
       if (!dt) return;
@@ -887,8 +1802,33 @@
         files.forEach(function (f) { upload(f, true); });
         return;
       }
+      var html = '';
+      var plain = '';
+      try { html = dt.getData('text/html') || ''; } catch (e) { html = ''; }
+      try { plain = dt.getData('text/plain') || ''; } catch (e) { plain = ''; }
+      if (html && html.trim()) {
+        ev.preventDefault();
+        var res = sanitizePastedHtml(html);
+        var hasHtml = res && res.html && (res.html.replace(/<[^>]*>/g, '').trim()
+          || /<(img|hr|table|pre|ul|ol|blockquote)\b/i.test(res.html));
+        if (hasHtml) {
+          saveRange();
+          insertHtml(res.html);
+          updateCount();
+          syncSrc();
+          if (res.jobs && res.jobs.length) {
+            toast('已粘贴：正文已清洗，正在转存 ' + res.jobs.length + ' 张图片…', 'info');
+            runImgJobs(res.jobs);
+          } else {
+            toast('已粘贴：正文已清洗', 'ok');
+          }
+          return;
+        }
+      }
       ev.preventDefault();
-      insertText(dt.getData('text/plain') || '');
+      if (!plain) return;
+      insertPlainText(plain);
+      syncSrc();
     });
 
     /* 拖拽上传 */
@@ -951,13 +1891,21 @@
           }
           if (!data.ok) { toast(data.error || '上传失败', 'err'); return; }
           rememberId(data.id);
-          var name = escHtml(data.name || file.name || '附件');
+          var rawName = String(data.name || file.name || '附件');
+          var mdName = rawName.replace(/[\[\]]/g, '').slice(0, 80) || '附件';
+          if (mode === 'source') {
+            insertSourceText((isImage ? '![' + mdName + '](' : '[' + mdName + '](') + data.url + ')');
+            toast(isImage ? '图片已插入源码' : '附件已插入源码', 'ok');
+            return;
+          }
+          var name = escHtml(rawName);
           if (isImage) {
             insertHtml('<img src="' + data.url + '" alt="' + name.replace(/"/g, '&quot;') + '">');
           } else {
             insertHtml('<a class="attach-chip" contenteditable="false" href="' + data.url + '" data-att="' + data.id + '">'
               + name + '</a>&nbsp;');
           }
+          syncSrc();
           toast(isImage ? '图片已插入' : '附件已插入', 'ok');
         })
         .catch(function () { toast('上传失败，请检查网络后重试', 'err'); })
@@ -1344,10 +2292,10 @@
         var md = syncSrc();
         var submitter = ev.submitter || null;
         var isDraft = submitter && submitter.id === 'save-draft';
-        if (md === '' && !isDraft) {
+        if (md.trim() === '' && !isDraft) {
           ev.preventDefault();
           toast('正文还是空的，写点内容再发布', 'warn');
-          rich.focus();
+          if (mode === 'source') focusSrc(); else rich.focus();
         }
       });
     }
@@ -1367,7 +2315,9 @@
       }
     });
 
-    // 初始化时同步一次：草稿/编辑场景下用户可能直接点发布
+    // 初始化：整理回填 DOM（表格拆包/回复可见标记），标记初始模式，再同步一次
+    root.classList.add('is-rich');
+    adaptRich();
     syncSrc();
   }
 

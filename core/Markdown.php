@@ -18,7 +18,7 @@ if (! defined('NUCTALK_ROOT')) {
  */
 final class Markdown
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /**
      * 隐藏段哨兵编号。每次渲染递增，保证同一篇正文里嵌套的 [hide] 也能精确配对：
@@ -77,9 +77,17 @@ final class Markdown
         $escaped = [];
         // 竖线也要占位：表格按 | 切列，用户正文里的字面 | 必须先藏起来，
         // 否则「A | B」会被误当成两列。编辑器序列化时同样会写成 \|。
-        $html = preg_replace_callback('/\\\\([\\\\`*_~\[\]|])/', function ($m) use (&$escaped) {
+        $html = preg_replace_callback('/\\\\([\\\\`*_~\[\]|=])/', function ($m) use (&$escaped) {
             $escaped[] = $m[1];
             return "\x02" . (count($escaped) - 1) . "\x02";
+        }, $html) ?? $html;
+
+        // 行内代码最先抽走：里面的 [c=red] / ==高亮== / **粗体** 只是示例文字，
+        // 不能被后面的语法规则误当成格式处理。占位符到块级拼装完成后再还原。
+        $codes = [];
+        $html = preg_replace_callback('/`([^`\n]+)`/', function ($m) use (&$codes) {
+            $codes[] = '<code>' . $m[1] . '</code>';
+            return "\x00CODE" . (count($codes) - 1) . "\x00";
         }, $html) ?? $html;
 
         // BBCode 兼容子集：[b][i][u][quote][code][url][img]
@@ -93,7 +101,19 @@ final class Markdown
         $html = preg_replace(array_keys($bbMap), array_values($bbMap), $html) ?? $html;
         $html = preg_replace_callback('/\[code\]([\s\S]*?)\[\/code\]/i', fn($m) => '<code>' . $m[1] . '</code>', $html) ?? $html;
 
-        // 颜色与字号：[color=#c0392b]文字[/color]、[size=18]文字[/size]
+        // 语义色（新版编辑器）：[c=red]文字[/c] → span.tc-red（9 个固定色名，不收任意值）
+        // 颜色用固定调色板而不是内联 style，渲染结果跨主题一致、也没有 CSS 注入面。
+        $html = preg_replace_callback('/\[c=([a-z]+)\]([\s\S]*?)\[\/c\]/i', function ($m) {
+            $key = strtolower($m[1]);
+            if (! in_array($key, ['red', 'orange', 'amber', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'], true)) {
+                return $m[0];
+            }
+            return '<span class="tc-' . $key . '">' . $m[2] . '</span>';
+        }, $html) ?? $html;
+        // 高亮：==文字== → mark.hl（同样不支持嵌套任意 HTML / style）
+        $html = preg_replace('/==([^=\n]+?)==/', '<mark class="hl">$1</mark>', $html) ?? $html;
+
+        // 老版颜色与字号：[color=#c0392b]文字[/color]、[size=18]文字[/size]（旧数据继续能渲染）
         // 编辑器工具栏的「文字颜色」「字号」最终就落成这两种标记——Markdown 本身没有
         // 内联样式语法，而直接写 <span style> 会在前面的转义里被当成文本，所以用这套
         // BBCode 子集。颜色只认十六进制（不允许 url()/expression 之类注入），字号夹在 10–48。
@@ -153,9 +173,6 @@ final class Markdown
             $html
         ) ?? $html;
         $html = preg_replace_callback('/\[quote\]([\s\S]*?)\[\/quote\]/i', fn($m) => '<blockquote>' . trim($m[1]) . '</blockquote>', $html) ?? $html;
-
-        // 行内代码（在转义后处理，内容已是实体）
-        $html = preg_replace('/`([^`\n]+)`/', '<code>$1</code>', $html) ?? $html;
 
         // 图片 ![alt](url) —— 必须在链接前处理
         // 注意：此时整段已被 Util::e 转义过，URL 里的 & 已经是 &amp;。
@@ -405,6 +422,15 @@ final class Markdown
         if ($inQuote) $out[] = '</blockquote>';
 
         $html = implode("\n", $out);
+
+        // 还原行内代码占位
+        if ($codes !== []) {
+            $map = [];
+            foreach ($codes as $i => $codeHtml) {
+                $map["\x00CODE{$i}\x00"] = $codeHtml;
+            }
+            $html = str_replace(array_keys($map), array_values($map), $html);
+        }
 
         // 还原被转义的字面字符（此时已脱离 Markdown 语法处理，不会再被误判）
         if ($escaped !== []) {
