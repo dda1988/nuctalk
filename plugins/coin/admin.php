@@ -31,7 +31,24 @@ return static function (array $me, View $view): void {
     if (Util::isPost()) {
         Util::checkCsrf();
         try {
-            if ($act === 'adjust') {
+            if ($act === 'expose_and_disable') {
+                // 必须由创始人执行，而且确认词不能被普通“停用插件”按钮绕过。
+                if ((string) ($me['role'] ?? '') !== 'founder') {
+                    throw new \InvalidArgumentException('只有创始人可以让历史付费内容公开并停用插件');
+                }
+                $paid = coin_paid_post_count();
+                if ($paid > 0 && trim((string) Util::post('confirm_word', '')) !== '公开') {
+                    throw new \InvalidArgumentException('请输入确认词「公开」后重试');
+                }
+                if ($paid > 0) Schema::saveSetting('coin.disable_ack', '1');
+                if (! \Core\Plugin::setEnabled('coin', false)) {
+                    Schema::saveSetting('coin.disable_ack', '0');
+                    throw new \RuntimeException(\Core\Plugin::lastError() ?: '插件停用失败');
+                }
+                \App\User::audit((int) $me['id'], 'plugin.coin.expose_and_disable', 'plugin', 0);
+                Util::flash('货币插件已停用；原有 ' . $paid . ' 条付费内容的访问保护已按本次确认解除', 'warn');
+                Util::redirect('index.php?r=admin.plugins');
+            } elseif ($act === 'adjust') {
                 $target = trim((string) Util::post('username', ''));
                 $amount = (int) Util::post('amount', 0);
                 $reason = trim((string) Util::post('reason', ''));

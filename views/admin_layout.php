@@ -35,6 +35,7 @@ $groups = [
     '内容' => [
         ['admin.events', '待办中心', $pending ?: null],
         ['admin.content', '内容管理', null],
+        ['admin.recycle', '回收站', null],
     ],
     '成员' => [
         ['admin.users', '用户管理', null],
@@ -68,6 +69,7 @@ $permOf = [
     'admin.events' => 'moderation.queue',
     'admin.moderation' => 'moderation.queue',
     'admin.content' => 'admin.content',
+    'admin.recycle' => 'admin.content',
     'admin.reports' => 'moderation.queue',
     'admin.forums' => 'admin.forum',
     'admin.words' => 'admin.settings',

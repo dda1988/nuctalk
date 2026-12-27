@@ -13,6 +13,7 @@ if (! defined('NUCTALK_ROOT')) {
  */
 use Core\Util;
 
+$siteName = \Core\Schema::setting('site.name', '叙核 NucTalk');
 $forumName = [];
 foreach ($forums as $f) {
     $forumName[(int) $f['id']] = (string) $f['name'];
@@ -31,7 +32,7 @@ $actorReason = [
 // 给 AI 看的说明书。写成自包含的一段：客户把令牌填进 <你的令牌> 之后
 // 整段粘给 ChatGPT / Claude / Coze，对方就能自己调，不需要再解释。
 $doc = <<<TXT
-你现在可以往下面这个论坛（叙核 NucTalk）发帖。请严格按下面的规则调用它的接口。
+你现在可以往下面这个论坛（{$siteName}）发帖。请严格按下面的规则调用它的接口。
 
 【基本信息】
 接口地址：{$endpointBase}<接口名>
@@ -105,6 +106,12 @@ TXT;
     本页只允许站点创始人操作；令牌只能授权给「创始人本人」或「白名单内的演员」。
     令牌绑定到具体账号，权限完全跟着那个账号走；接口发出的帖子和网页发帖走同一条链路，
     敏感词、长度、待审、计数、图床上传全部照常生效。</p>
+  <p class="hint" style="margin-top:6px">
+    <b>请注意：</b>不同 AI 工具的智能化程度和联网/工具调用能力差别很大——有的能照着说明书一次调通，
+    有的会编造接口、把 PUT 写成 POST，或者只能给出脚本而无法自己发请求。
+    本插件只提供接口和这份说明书，<b>不能保证对所有 AI 都有效</b>；若对方多次失败，
+    请按实际请求和返回人工核对，或换用支持自定义 HTTP 调用的工具。
+  </p>
 </div>
 
 <?php if ($newToken !== ''): ?>
@@ -324,6 +331,7 @@ TXT;
     把下面这段整体复制，把 <code>&lt;你的令牌&gt;</code> 换成刚生成的令牌，然后贴给 AI。
     它读完就知道地址、方法、字段和注意事项，不需要再解释。
     要导入 GPTs / Coze / Dify 的「自定义工具」，同样的内容按它们的格式填即可。
+    注意：不同 AI 工具的智能程度有差别，不能保证每个 AI 都能读懂并正确调用（见页首提示）。
   </p>
   <p>
     <textarea id="aiApiDoc" rows="26" readonly

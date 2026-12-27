@@ -23,7 +23,7 @@ if (! defined('NUCTALK_ROOT')) {
 final class Migrator
 {
     /** 当前结构版本；新增列/表时同步 +1 并写入 steps() */
-    public const VERSION = '3.7.0';
+    public const VERSION = '3.8.0';
 
     /** 本次请求的结构是否已经补齐（Auth 据此决定能不能把会话放进数据库） */
     private static bool $ready = false;
@@ -43,6 +43,13 @@ final class Migrator
             // 1. 补列
             foreach (self::columns() as [$table, $column, $definition]) {
                 self::addColumn($table, $column, $definition);
+            }
+
+            // 1.1 3.8.0：老库里与主题删除时间相同的楼层视为「随主题删除」，一次性回填。
+            //     新装库没有老数据，这条 UPDATE 只是空跑；放在补列之后、结构写入版本之前。
+            if (version_compare($current, '3.8.0', '<')) {
+                DB::run('UPDATE posts SET deleted_with_thread = 1 WHERE deleted_at IS NOT NULL
+                         AND deleted_at = (SELECT t.deleted_at FROM threads t WHERE t.id = thread_id)');
             }
 
             // 2. 补表与索引（DDL 全部幂等）
@@ -321,6 +328,10 @@ final class Migrator
             ['attachments', 'remote_opt_key', 'VARCHAR(191) DEFAULT NULL'],
             ['attachments', 'remote_state', 'VARCHAR(12) DEFAULT NULL'],
             ['attachments', 'remote_at', DB::driver() === 'mysql' ? 'DATETIME DEFAULT NULL' : 'TEXT DEFAULT NULL'],
+            // 3.8.0：回收站精确恢复。1 = 随主题一起被删（恢复主题时带回）；
+            //     0 = 单独删除的楼层（恢复主题时保持删除）。不再靠同秒时间戳判断——
+            //     同一秒里先单独删楼层、再删整条主题会把两条混在一起。
+            ['posts', 'deleted_with_thread', DB::driver() === 'mysql' ? 'TINYINT(1) NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0'],
         ];
     }
 

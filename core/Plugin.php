@@ -15,6 +15,8 @@ if (! defined('NUCTALK_ROOT')) {
 final class Plugin
 {
     private static ?array $all = null;
+    /** 最近一次 setEnabled() 被插件拒绝的原因；空串表示没有错误。 */
+    private static string $lastError = '';
 
     private static function dir(): string
     {
@@ -61,9 +63,24 @@ final class Plugin
     public static function setEnabled(string $slug, bool $enabled): bool
     {
         if (! isset(self::all()[$slug])) return false;
+        self::$lastError = '';
+        if (! $enabled) {
+            // 插件可在停用前阻止危险切换。例如货币插件还有历史付费内容时，
+            // 普通停用会把读取保护一并卸载，必须走单独的显式公开流程。
+            $decision = Hook::apply('plugin.before_disable', ['allow' => true, 'message' => ''], ['slug' => $slug]);
+            if (is_array($decision) && empty($decision['allow'])) {
+                self::$lastError = (string) ($decision['message'] ?? '插件当前不允许直接停用');
+                return false;
+            }
+        }
         Schema::saveSetting('plugin.' . $slug . '.enabled', $enabled ? '1' : '0');
         self::$all = null;
         return true;
+    }
+
+    public static function lastError(): string
+    {
+        return self::$lastError;
     }
 
     /** 加载所有已启用插件的 bootstrap.php（在路由分发前调用） */
@@ -78,6 +95,10 @@ final class Plugin
                 }
             }
         }
+        // 插件全部加载后再给路由拦截一次机会。不能让先加载的插件在 bootstrap
+        // 内直接 exit：否则排在其后的插件（例如货币插件的正文/附件钩子）尚未加载，
+        // API 写入就会绕过与网页发帖共用的保存规则。
+        Hook::apply('route.intercept', null, ['route' => (string) ($_GET['r'] ?? 'home')]);
     }
 
     // ---------------- 插件素材（首页轮播图这类「插件自带的公开图片」） ----------------
@@ -198,6 +219,8 @@ final class Plugin
 
     /** 核心在关键节点触发的钩子名（供后台展示） */
     public const HOOKS = [        'thread.created' => '主题发布后',
+        // 过滤型严格事务钩子：主题和首帖已插入、事务尚未提交；抛异常可整体回滚。
+        'thread.before_commit' => '主题与首帖事务提交前（严格过滤）',
         'post.created' => '回帖发布后',
         'post.liked' => '帖子被点赞后',
         'user.registered' => '用户注册后',
@@ -223,6 +246,10 @@ final class Plugin
         'editor.value' => '编辑器回填内容（过滤）',
         // 过滤型：正文落库前最后一次加工。核心以严格模式调用，插件抛异常会中断保存。
         'content.before_save' => '正文落库前（过滤，严格模式）',
+        // 过滤型：停用插件前最后一次确认；返回 allow=false 可阻止危险停用。
+        'plugin.before_disable' => '停用插件前（过滤，可阻止）',
+        // 路由拦截：所有已启用插件的 bootstrap 加载完成后再接管 API 等特殊请求
+        'route.intercept' => '插件路由拦截（所有插件加载后）',
         // 过滤型：附件下载前的最后一道判定，返回 false 按 404 处理
         'attachment.download' => '附件下载前（过滤，可拒绝）',
         // 主题可见性收口：发帖/回帖/审核/移动/删除后都会触发，附件归档等按它启动

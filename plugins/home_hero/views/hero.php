@@ -143,6 +143,7 @@ $four = $hasSlides && $lists;
             <?= $n === 0 ? '' : 'aria-hidden="true"' ?>>
             <?php if ($img !== ''): ?>
             <img src="<?= Util::e($img) ?>" alt="<?= Util::e($capT !== '' ? $capT : '首页推荐') ?>"
+              referrerpolicy="no-referrer" decoding="async"
               <?= $n === 0 ? 'fetchpriority="high"' : 'loading="lazy"' ?>
               onerror="this.style.display='none';this.parentNode.style.background=<?= Util::js($ph) ?>">
             <?php else: ?>

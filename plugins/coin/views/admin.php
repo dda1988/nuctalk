@@ -87,6 +87,35 @@ $scopeBlock = static function (string $kind, string $icon, string $title, string
   <div class="stat"><span class="k">成交笔数</span><b><?= (int) $stats['purchases'] ?></b></div>
 </div>
 
+<?php if ((string) ($me['role'] ?? '') === 'founder' && (int) $stats['paid_posts'] > 0): ?>
+<section class="panel form-panel" style="border-color:#e0b4ae;background:#fdf7f6">
+  <div class="panel-head">
+    <h2>公开历史付费内容并停用</h2>
+    <span class="tag tag-danger">高危</span>
+  </div>
+  <p>
+    当前有 <b><?= (int) $stats['paid_posts'] ?></b> 条历史付费内容。普通“停用插件”按钮会被拦截，
+    因为卸载插件会同时移除正文和附件的付费保护。
+  </p>
+  <p class="hint-block">
+    如果只是暂时不再发布新的付费内容，请取消上方“允许发布新的付费内容”并保存，
+    历史付费正文和附件仍会继续按作者、管理员、已购买状态保护。
+    下面这个动作会让所有未购买用户也能看到历史付费正文，并允许直接下载原付费附件。
+  </p>
+  <form method="post" action="index.php?r=admin.plugin&amp;slug=coin"
+        onsubmit="return confirm('确定公开全部历史付费内容并停用货币插件？此操作会立即解除正文和附件保护。')">
+    <?= Util::csrfField() ?>
+    <input type="hidden" name="act" value="expose_and_disable">
+    <label>输入确认词「公开」
+      <input type="text" name="confirm_word" required autocomplete="off" placeholder="公开">
+    </label>
+    <div class="form-actions">
+      <button class="btn btn-danger" type="submit">公开历史付费内容并停用</button>
+    </div>
+  </form>
+</section>
+<?php endif ?>
+
 <section class="panel form-panel">
   <div class="panel-head">
     <h2>经济参数</h2>
@@ -106,11 +135,11 @@ $scopeBlock = static function (string $kind, string $icon, string $title, string
     </div>
 
     <div class="coin-checks">
-      <label class="check-inline"><input type="checkbox" name="pay_on" value="1" <?= $cfg['pay_on'] ? 'checked' : '' ?>> 启用付费内容</label>
+      <label class="check-inline"><input type="checkbox" name="pay_on" value="1" <?= $cfg['pay_on'] ? 'checked' : '' ?>> 允许发布新的付费内容</label>
       <label class="check-inline"><input type="checkbox" name="bounty_on" value="1" <?= $cfg['bounty_on'] ? 'checked' : '' ?>> 启用悬赏</label>
     </div>
 
-    <p class="hint">三项奖励全填 0 就等于「只由管理员发放」的封闭模式。启用开关关掉后，前台不再出现对应入口，已有内容照旧可查看与结算。</p>
+    <p class="hint">三项奖励全填 0 就等于「只由管理员发放」的封闭模式。关闭“允许发布新的付费内容”只会停止新付费段，已有付费正文和附件仍继续按购买状态保护，不会自动公开。</p>
 
     <div class="form-actions"><button class="btn btn-primary">保存经济参数</button></div>
   </form>

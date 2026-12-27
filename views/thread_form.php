@@ -74,6 +74,8 @@ $pollOpen = trim($fv('poll_question')) !== '' || trim(implode('', $pollOpts)) !=
       'image' => true,
       // 插件按版块决定是否显示付费内容区块（例如只允许资源版收费）
       'forum_id' => (int) $forum['id'],
+      // 区分“发新主题”与回复/编辑；插件据此仅在发主题时显示“发布时同时挂悬赏”。
+      'context' => 'thread.create',
   ]) ?>
 
   <div class="compose-row">

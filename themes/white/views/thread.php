@@ -102,6 +102,7 @@ $logLabel = [
     'unhighlight' => '取消加亮', 'delete' => '删除主题', 'move' => '移动主题',
     'bold' => '标题加粗', 'unbold' => '取消加粗',
     'post_hide' => '隐藏楼层', 'post_unhide' => '恢复楼层', 'post_delete' => '删除楼层',
+    'post_restore' => '恢复楼层（回收站）',
 ];
 ?>
 <script type="application/ld+json"><?= json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
@@ -251,6 +252,7 @@ $logLabel = [
                 <?= Util::csrfField() ?>
                 <input type="hidden" name="thread_id" value="<?= (int) $thread['id'] ?>">
                 <input type="hidden" name="act" value="delete">
+                <input type="text" name="reason" maxlength="120" class="input-mini" placeholder="删除原因（可选，会通知作者）">
                 <button type="submit" class="danger"><?= Icon::svg('trash', 13, 'mi') ?>删除主题</button>
               </form>
             <?php endif ?>
@@ -264,6 +266,7 @@ $logLabel = [
     <?php
     $isBlocked = in_array((int) $p['user_id'], $blockedIds, true) && ! $p['is_first'];
     $isOwner = $me && (int) $p['user_id'] === (int) $me['id'];
+    $isDeleted = ! empty($p['deleted_at']);
     $canEdit = $me && (Perm::can($me, 'post.edit.any', $fid) || ($isOwner && Perm::can($me, 'post.edit.own')));
     $isHidden = ($p['status'] ?? 'published') === 'hidden';
     $canHide = $me && Perm::can($me, 'post.hide', $fid);
@@ -275,6 +278,26 @@ $logLabel = [
         <span>全部回复</span><b><?= max(0, (int) $thread['reply_count']) ?></b>
         <span class="rt">按楼层排序 · <a href="#reply">跳到回复框</a></span>
       </div>
+    <?php endif ?>
+    <?php if ($isDeleted): ?>
+      <?php /* 回收站占位：只对能恢复的人出现（查询层已限定），正文没有传到模板 */ ?>
+      <article class="post post-deleted" id="post-<?= (int) $p['id'] ?>">
+        <div class="del-note">
+          <span class="tag-label danger">已删除</span>
+          <span class="del-meta">#<?= (int) $p['floor'] ?> 楼 · 作者 <?= Util::e((string) $p['author']) ?> · 删除于 <?= Util::timeAgo($p['deleted_at']) ?></span>
+          <span class="muted small">正文已隐藏</span>
+          <?php if (! empty($canRestorePost)): ?>
+            <form method="post" action="index.php?r=admin.moderation" class="inline-form"
+                  onsubmit="return confirm('从回收站恢复第 <?= (int) $p['floor'] ?> 楼？')">
+              <?= Util::csrfField() ?>
+              <input type="hidden" name="post_id" value="<?= (int) $p['id'] ?>">
+              <input type="hidden" name="act" value="post-restore">
+              <button class="link-btn" type="submit">恢复楼层</button>
+            </form>
+          <?php endif ?>
+        </div>
+      </article>
+      <?php continue; ?>
     <?php endif ?>
     <article class="post<?= $p['is_first'] ? ' first' : '' ?><?= $isHidden ? ' is-hidden' : '' ?>" id="<?= $p['is_first'] ? 'post-first' : 'post-' . (int) $p['id'] ?>">
       <div class="auth">
@@ -431,12 +454,23 @@ $logLabel = [
               <span class="pa-label"><?= Icon::svg('attach', 12) ?>附件</span>
               <?php foreach ($looseAtts as $a): ?>
                 <?php $isImg = str_starts_with((string) $a['mime'], 'image/'); ?>
-                <a class="attach-chip" href="index.php?r=attachment.download&id=<?= (int) $a['id'] ?>"
-                   title="下载 <?= Util::e($a['original_name']) ?>">
-                  <?= Icon::svg($isImg ? 'image' : 'download', 12) ?>
-                  <span class="an"><?= Util::e($a['original_name']) ?></span>
-                  <em class="faint"><?= Util::e(\App\Attachment::formatSize((int) $a['size_bytes'])) ?></em>
-                </a>
+                <?php if ($isImg): ?>
+                  <a class="attach-chip attach-img" href="index.php?r=attachment.download&id=<?= (int) $a['id'] ?>"
+                     data-lb-src="index.php?r=attachment.download&id=<?= (int) $a['id'] ?>&amp;orig=1"
+                     data-lb-name="<?= Util::e($a['original_name']) ?>"
+                     title="点击查看 <?= Util::e($a['original_name']) ?>">
+                    <?= Icon::svg('image', 12) ?>
+                    <span class="an"><?= Util::e($a['original_name']) ?></span>
+                    <em class="faint"><?= Util::e(\App\Attachment::formatSize((int) $a['size_bytes'])) ?></em>
+                  </a>
+                <?php else: ?>
+                  <a class="attach-chip" href="index.php?r=attachment.download&id=<?= (int) $a['id'] ?>"
+                     title="下载 <?= Util::e($a['original_name']) ?>">
+                    <?= Icon::svg('download', 12) ?>
+                    <span class="an"><?= Util::e($a['original_name']) ?></span>
+                    <em class="faint"><?= Util::e(\App\Attachment::formatSize((int) $a['size_bytes'])) ?></em>
+                  </a>
+                <?php endif ?>
               <?php endforeach ?>
             </div>
           <?php endif ?>
@@ -556,6 +590,14 @@ $logLabel = [
                 <?= Icon::svg('edit', 13) ?>编辑
               </a>
             <?php endif ?>
+            <?php if ($isOwner && ! $p['is_first'] && ! $canDelPost && Perm::can($me, 'post.delete.own', $fid)): ?>
+              <form method="post" action="index.php?r=post.delete" class="inline-form"
+                    onsubmit="return confirm('删除后该回复进入回收站，确定删除？')">
+                <?= Util::csrfField() ?>
+                <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">
+                <button class="act act-danger" type="submit" title="删除自己的回复"><?= Icon::svg('trash', 13) ?>删除</button>
+              </form>
+            <?php endif ?>
             <?php if ($canManagePost): ?>
               <details class="mod-menu post-menu">
                 <summary class="act act-manage" title="隐藏或删除这个楼层">
@@ -594,6 +636,7 @@ $logLabel = [
                           onsubmit="return confirm('删除后该楼层进入回收站，确定继续？')">
                       <?= Util::csrfField() ?>
                       <input type="hidden" name="post_id" value="<?= (int) $p['id'] ?>">
+                      <input type="text" name="reason" maxlength="120" class="input-mini" placeholder="删除原因（可选）">
                       <button name="act" value="post-delete" class="danger" type="submit">
                         <?= Icon::svg('trash', 13, 'mi') ?>删除楼层
                       </button>

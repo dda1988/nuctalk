@@ -28,7 +28,7 @@ final class Editor
      *   name?:string,id?:string,value?:string,html?:string,placeholder?:string,
      *   title?:string|null,title_name?:string,title_value?:string,title_placeholder?:string,
      *   min_height?:int,required?:bool,emoji?:bool,attach?:bool,image?:bool,
-     *   forum_id?:int
+     *   forum_id?:int,context?:string
      * } $o
      *
      * forum_id 只用于给插件判断「当前版块允许什么」——例如货币插件要按版块决定
@@ -149,7 +149,7 @@ final class Editor
                     . ($imageUrl
                         ? '<button type="button" class="img-pop-item" data-img-url>'
                             . '<span class="ip-ico">' . Icon::svg('imageurl', 15) . '</span>'
-                            . '<span class="ip-tx"><b>插入图片地址</b><em>服务端抓取并转存为站内附件</em></span></button>'
+                            . '<span class="ip-tx"><b>插入图片地址</b><em>立即显示 · 同时转存为站内附件</em></span></button>'
                         : '')
                     . '</div>'
                     . '</span>'
@@ -214,7 +214,7 @@ final class Editor
                 . '<button type="button" class="btn btn-sm btn-primary" data-imgurlok>插入图片</button>'
                 . '<button type="button" class="btn btn-sm" data-imgurlcancel>取消</button>'
                 . '</div>'
-                . '<p class="imgurl-tip">支持 http / https 图片地址；插入后由服务端抓取并转存为站内附件（避免防盗链；与图床插件兼容）。抓取失败会保留外链地址并提示。</p>'
+                . '<p class="imgurl-tip">支持 http / https 图片地址。插入后编辑区直接显示图片，同时由服务端抓取并转存为站内附件；目标站有防盗链时会自动带 Referer 重试。若仍抓取失败，保留外链地址并继续直接显示，可把图片另存后点「上传图片」本地上传。</p>'
                 . '</div>';
         }
 
@@ -246,7 +246,7 @@ final class Editor
                 $h .= '<label class="file-btn"><span>' . Icon::svg('attach', 14) . ' 上传附件</span>'
                     . '<input type="file" data-attach-file hidden multiple accept="' . Util::e(self::accept()) . '"></label>';
             }
-            $h .= '<span class="faint small">也可以把截图粘贴进来或把文件拖到编辑区；粘贴网页正文会自动清洗并转存图片；图片地址由服务端抓取转存</span>';
+            $h .= '<span class="faint small">也可以把截图粘贴进来或把文件拖到编辑区；粘贴网页正文会自动清洗；外链图片直接显示并自动转存，抓取失败时保留外链地址</span>';
             $h .= '</div>';
         }
         $h .= '</div>';
@@ -265,7 +265,10 @@ final class Editor
 
         // 插件扩展点：编辑器整体下方（底栏之后）。插件可以在这里放「付费内容」
         // 这类附加输入块，随表单一起提交 —— 位置与「标签」「投票」同级，不挤正文。
-        $h .= Hook::apply('editor.after', '', ['name' => $name, 'md' => $rawValue, 'forum_id' => $forumId]);
+        $h .= Hook::apply('editor.after', '', [
+            'name' => $name, 'md' => $rawValue, 'forum_id' => $forumId,
+            'context' => (string) ($o['context'] ?? ''),
+        ]);
 
         return $h . '</div>';
     }

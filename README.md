@@ -175,6 +175,9 @@ data/          运行时生成：config.php、数据库、上传、备份（**�
 
 允许闭源商用、也允许改名分发——这条是有意选的：公测期要的是装机量，不是控权。
 
+表情图形取自 [Twemoji](https://github.com/jdecked/twemoji)（© Twitter, Inc. and other contributors，
+[CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)），内嵌在 `core/Emoji.php` 随包分发。
+
 ## 反馈
 
 - 站内：<https://www.nuctalk.com/> 的「问题反馈」版块（推荐，问题沉淀成帖子对后来人有用）

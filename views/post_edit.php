@@ -8,6 +8,7 @@ if (! defined('NUCTALK_ROOT')) {
 /** @var array $post @var string|null $error @var array $form */
 use Core\Util;
 use Core\Editor;
+use Core\Icon;
 // 编辑页也要告诉插件「这帖在哪个版块」——否则版块被关掉收费后，
 // 编辑框仍会显示付费区块，改完保存才报错。
 $editThread = \App\Forum::thread((int) $post['thread_id']);
@@ -65,3 +66,46 @@ $editTagNames = $isFirstPost
     </div>
   </div>
 </form>
+
+<?php
+// 本帖附件：编辑时能看见、能移除。正文里删掉图片后保存会自动清掉对应图片附件；
+// 这里额外把「正文没引用到」的松散附件（老帖遗留、误上传）也列出来，方便直接移除。
+$postAtts = $postAtts ?? [];
+$editMd = (string) ($post['content_md'] ?? '');
+?>
+<?php if ($postAtts): ?>
+<div class="edit-atts" data-edit-atts>
+  <div class="ea-head">
+    <b><?= Icon::svg('attach', 13) ?>本帖附件</b>
+    <span class="faint">正文里删除图片后保存会自动移除对应附件；其余附件可在这里单独移除。移除后不可恢复。</span>
+  </div>
+  <ul class="ea-list">
+    <?php foreach ($postAtts as $a): ?>
+      <?php
+      $attId = (int) $a['id'];
+      $isImg = str_starts_with((string) $a['mime'], 'image/');
+      $inBody = (bool) preg_match('/attachment\.download(?:&amp;|&)id=' . $attId . '(?!\d)/', $editMd);
+      ?>
+      <li class="ea-item">
+        <?php if ($isImg): ?>
+          <a class="ea-thumb" href="index.php?r=attachment.download&id=<?= $attId ?>" data-lb-src="index.php?r=attachment.download&id=<?= $attId ?>&amp;orig=1" data-lb-name="<?= Util::e($a['original_name']) ?>" title="查看图片">
+            <img src="index.php?r=attachment.download&id=<?= $attId ?>" alt="<?= Util::e($a['original_name']) ?>" loading="lazy">
+          </a>
+        <?php else: ?>
+          <span class="ea-ico"><?= Icon::svg('attach', 16) ?></span>
+        <?php endif ?>
+        <span class="ea-name" title="<?= Util::e($a['original_name']) ?>"><?= Util::e($a['original_name']) ?></span>
+        <em class="ea-size"><?= Util::e(\App\Attachment::formatSize((int) $a['size_bytes'])) ?></em>
+        <span class="ea-tag<?= $inBody ? '' : ' is-loose' ?>"><?= $inBody ? '正文已引用' : '未在正文使用' ?></span>
+        <form method="post" action="index.php?r=attachment.delete" class="inline-form"
+              onsubmit="return confirm('确定移除附件「<?= Util::e(addslashes($a['original_name'])) ?>」？移除后无法恢复。')">
+          <?= Util::csrfField() ?>
+          <input type="hidden" name="id" value="<?= $attId ?>">
+          <input type="hidden" name="from" value="index.php?r=post.edit&id=<?= (int) $post['id'] ?>">
+          <button class="btn btn-sm btn-danger" type="submit">移除</button>
+        </form>
+      </li>
+    <?php endforeach ?>
+  </ul>
+</div>
+<?php endif ?>

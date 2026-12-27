@@ -8,9 +8,9 @@ if (! defined('NUCTALK_ROOT')) {
 /** @var array $notes */
 use Core\Util;
 $icons = ['reply' => '回', 'mention' => '@', 'message' => '信', 'quote' => '引', 'like' => '赞', 'system' => '系',
-          'penalty' => '罚', 'event' => '待', 'mod' => '务'];
+          'penalty' => '罚', 'event' => '待', 'mod' => '务', 'bounty' => '赏'];
 $labels = ['reply' => '回复', 'mention' => '提及', 'message' => '私信', 'quote' => '引用', 'like' => '点赞', 'system' => '系统',
-           'penalty' => '处罚', 'event' => '待办', 'mod' => '版务'];
+           'penalty' => '处罚', 'event' => '待办', 'mod' => '版务', 'bounty' => '悬赏'];
 ?>
 <div class="page-head">
   <h1>通知</h1>
@@ -23,10 +23,16 @@ $labels = ['reply' => '回复', 'mention' => '提及', 'message' => '私信', 'q
       $data = json_decode($n['data'] ?? '{}', true) ?: [];
       $type = (string) ($n['type'] ?? 'system');
       $link = null;
-      if ($n['subject_type'] === 'thread') {
+      $custom = $data['url'] ?? '';
+      if (is_string($custom) && preg_match('#^index\.php(?:\?|$)#', $custom)) {
+          $link = $custom;
+      } elseif ($n['subject_type'] === 'thread') {
           $link = 'index.php?r=thread.view&id=' . (int) $n['subject_id'];
       } elseif ($n['subject_type'] === 'conversation') {
           $link = 'index.php?r=message.view&id=' . (int) $n['subject_id'];
+      }
+      if (($data['link'] ?? true) === false) {
+          $link = null;
       }
       // 处罚通知点进去看「我的处罚记录」；待办通知只给管理层，落到待办中心
       if ($type === 'penalty') {
@@ -46,7 +52,7 @@ $labels = ['reply' => '回复', 'mention' => '提及', 'message' => '私信', 'q
             <span class="muted small"><?= Util::timeAgo($n['created_at']) ?></span>
           </div>
         </div>
-        <?php if ($link): ?><a class="link-btn" href="<?= $link ?>">查看</a><?php endif ?>
+        <?php if ($link): ?><a class="link-btn" href="<?= Util::e($link) ?>">查看</a><?php endif ?>
       </div>
     <?php endforeach ?>
     <?php if (empty($notes)): ?><p class="muted pad">暂无通知</p><?php endif ?>

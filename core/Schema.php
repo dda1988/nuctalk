@@ -168,6 +168,7 @@ final class Schema
                 like_count INTEGER NOT NULL DEFAULT 0,
                 edit_count INTEGER NOT NULL DEFAULT 0,
                 deleted_at {$ts} DEFAULT NULL,
+                deleted_with_thread {$bool} NOT NULL DEFAULT 0,
                 created_at {$ts} NOT NULL,
                 updated_at {$ts} NOT NULL
             ){$engine}",
