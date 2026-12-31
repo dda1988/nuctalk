@@ -57,7 +57,9 @@ final class Secrets
             return '';
         }
         if (str_starts_with($raw, 'b64:')) {
-            return substr($raw, 4);
+            // seal() 写的是 b64:<base64(明文)>，这里要再解一次码；直接返回会拿到 base64 文本
+            $plain = base64_decode(substr($raw, 4), true);
+            return $plain === false ? '' : $plain;
         }
         if (! function_exists('openssl_decrypt') || strlen($raw) < 29) {
             return '';

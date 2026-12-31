@@ -54,6 +54,12 @@ final class SessionStore implements \SessionHandlerInterface, \SessionUpdateTime
     private const GC_ODDS = 400;
     /** 无「记住我」的会话，闲置多久算垃圾 */
     private const IDLE_DAYS = 7;
+    /** 锁文件清理：mtime 不足这个秒数的先不动（可能正被并发请求使用） */
+    private const LOCK_MIN_AGE = 172800;
+    /** 锁文件清理：单次最多检查几个，其余留给下次，避免文件很多时拖慢请求 */
+    private const LOCK_BATCH = 1000;
+    /** 锁文件清理：查不了库时，超过这么多天的直接删（兜底，防残留无限堆积） */
+    private const LOCK_HARD_DAYS = 30;
 
     public static function boot(): bool
     {
@@ -209,26 +215,88 @@ final class SessionStore implements \SessionHandlerInterface, \SessionUpdateTime
         } catch (\Throwable $e) {
             return false;
         }
-        // 锁文件用 fopen('c') 创建后只 flock、不写内容，mtime 永远不会更新。
-        // 原来按 mtime 删会把 30 天「记住我」会话的锁在 2 天后删掉，并发互斥随之失效。
-        // 改成：老锁只在对应会话确实已从库里消失时才删。
-        foreach (glob($this->lockDir() . '/*.lock') ?: [] as $f) {
-            if ((int) @filemtime($f) >= time() - 172800) {
-                continue;
+        self::pruneLocks();
+        return $n;
+    }
+
+    /**
+     * 清理 data/sessions/*.lock 残留锁文件。
+     *
+     * 锁文件是 fopen('c') 建出来的 0 字节占位，只用来 flock，mtime 不随访问更新；
+     * 每个新会话（含游客空会话、退出/过期后的旧会话）都会留下一个，不清理会越积越多。
+     * 规则：
+     *  - mtime 不足 2 天：保留（可能正被并发请求持有）；
+     *  - 2 天以上：批量查 sessions 表，对应会话已不在库里就删；
+     *  - 查库失败时：超过 30 天的直接删（兜底），否则保留；
+     *  - 库里还在的会话（比如 90 / 365 天「记住我」）无论多老都保留。
+     * 每次按 mtime 从旧到新最多检查 LOCK_BATCH 个，删不完留给下次；返回本次删除数。
+     * 查库分批（每批 500 个 id）而不是逐个 SELECT，目录文件多时不会拖慢请求。
+     */
+    public static function pruneLocks(): int
+    {
+        $dir = self::lockDir();
+        if (! is_dir($dir)) {
+            return 0;
+        }
+        $files = glob($dir . '/*.lock') ?: [];
+        if (! $files) {
+            return 0;
+        }
+        $list = [];
+        foreach ($files as $f) {
+            $list[] = [$f, (int) @filemtime($f), basename($f, '.lock')];
+        }
+        usort($list, static fn(array $a, array $b): int => $a[1] <=> $b[1]);
+
+        $now = time();
+        $hard = $now - self::LOCK_HARD_DAYS * 86400;
+        $checked = 0;
+        $deleted = 0;
+        $pending = []; // sid => [path, mtime]
+
+        $flush = static function () use (&$pending, &$deleted, $hard): void {
+            if (! $pending) {
+                return;
             }
-            $sid = basename($f, '.lock');
             try {
-                $stillThere = (int) DB::scalar(
-                    'SELECT COUNT(*) FROM ' . DB::table('sessions') . ' WHERE id = ?', [$sid]
-                ) > 0;
+                $alive = [];
+                foreach (array_chunk(array_keys($pending), 500) as $chunk) {
+                    $ph = implode(',', array_fill(0, count($chunk), '?'));
+                    foreach (DB::all('SELECT id FROM ' . DB::table('sessions') . " WHERE id IN ({$ph})", $chunk) as $row) {
+                        $alive[(string) $row['id']] = true;
+                    }
+                }
+                foreach ($pending as $sid => [$path]) {
+                    if (! isset($alive[(string) $sid]) && @unlink($path)) {
+                        $deleted++;
+                    }
+                }
             } catch (\Throwable $e) {
-                $stillThere = true; // 查不了就别删，宁可留着
+                // 查不了库就不按「会话已消失」删；只对超过 30 天的兜底清掉
+                foreach ($pending as [$path, $m]) {
+                    if ($m > 0 && $m < $hard && @unlink($path)) {
+                        $deleted++;
+                    }
+                }
             }
-            if (! $stillThere) {
-                @unlink($f);
+            $pending = [];
+        };
+
+        foreach ($list as [$f, $m, $sid]) {
+            if ($m > $now - self::LOCK_MIN_AGE) {
+                break; // 已按 mtime 升序，后面的只会更新
+            }
+            if ($checked >= self::LOCK_BATCH) {
+                break;
+            }
+            $checked++;
+            $pending[$sid] = [$f, $m];
+            if (count($pending) >= 500) {
+                $flush();
             }
         }
-        return $n;
+        $flush();
+        return $deleted;
     }
 
     /** strict mode：库里没有这个 id 就不认，交给 PHP 重新发一个 */
@@ -308,7 +376,7 @@ final class SessionStore implements \SessionHandlerInterface, \SessionUpdateTime
         }
     }
 
-    private function lockDir(): string
+    private static function lockDir(): string
     {
         return NUCTALK_DATA . '/sessions';
     }
@@ -318,7 +386,7 @@ final class SessionStore implements \SessionHandlerInterface, \SessionUpdateTime
         if (! preg_match('/^[A-Za-z0-9,_-]{8,64}$/', $id)) {
             return;
         }
-        $dir = $this->lockDir();
+        $dir = self::lockDir();
         if (! is_dir($dir) && ! @mkdir($dir, 0777, true) && ! is_dir($dir)) {
             return;
         }

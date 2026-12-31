@@ -22,12 +22,34 @@ use Core\DB;
 use Core\Auth;
 
 $configFile = NUCTALK_DATA . '/config.php';
+$lockFile = NUCTALK_DATA . '/installed.lock';
 $step = $_GET['step'] ?? '1';
 
-// 已安装则拒绝重复安装
-if (is_file($configFile) && $step !== 'done') {
+// ---- 安装锁：已安装（或留有安装痕迹）就拒绝再次安装 ----
+// 不只看单独一个文件，三层痕迹任意一层命中即视为“装过”：
+//   ① data/config.php（运行时配置）
+//   ② data/installed.lock（安装成功时写入的完成标记，config.php 被误删也挡得住）
+//   ③ data/ 下已有的 SQLite 库文件 db-*.sqlite / nuctalk.sqlite（装到一半中断也会留下）
+// 重装必须能操作服务器文件系统：手动删掉这些文件后再访问。网页上不提供解锁入口，
+// 与 WordPress / Discuz / XenForo / Typecho 等主流程序的做法一致。
+$installed = is_file($configFile) || is_file($lockFile);
+$dbFiles = array_merge(
+    glob(NUCTALK_DATA . '/db-*.sqlite') ?: [],
+    is_file(NUCTALK_DATA . '/nuctalk.sqlite') ? [NUCTALK_DATA . '/nuctalk.sqlite'] : []
+);
+if ($installed) {
+    // 已装完的站点只放行「完成」页（刷新友好），其余一律 404
+    if ($step !== 'done') {
+        http_response_code(404);
+        exit('安装向导已关闭：程序已安装。如需重装，请在服务器上删除 data/installed.lock、data/config.php 以及旧数据库文件后再访问。');
+    }
+} elseif ($dbFiles !== []) {
+    // 有库无配置：多半是安装中断或 config.php 被误删，不能把它当新站覆盖掉
     http_response_code(404);
-    exit('安装向导已关闭：程序已安装。');
+    exit('安装向导已停止：data/ 目录中已有数据库文件（可能是上次安装中断，或 data/config.php 被误删）。为避免覆盖已有数据，不会继续安装。确认这是要放弃的旧库时，请在服务器上删除 data/db-*.sqlite 后再访问。');
+} elseif ($step === 'done') {
+    // 未安装时不能直接看「完成」页
+    $step = '1';
 }
 
 $error = null;
@@ -170,13 +192,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $step === '2') {
         if (file_put_contents($configFile, $export, LOCK_EX) === false) {
             throw new RuntimeException('无法写入配置文件，请检查 data/ 目录权限');
         }
-        file_put_contents(NUCTALK_DATA . '/installed.lock', date('c'));
+        // 安装锁（与入口判定对应）：装完立即落盘。写失败时 config.php 还在，
+        // 站点照常可用、入口仍会按 config.php 拒绝安装，所以只记日志不打断完成页。
+        if (@file_put_contents($lockFile, date('c') . "\n", LOCK_EX) === false) {
+            error_log('[nuctalk] 写入安装锁文件失败：' . $lockFile);
+        }
 
         // 顺带生成 robots.txt：sitemap 必须是绝对地址，所以只有装完才知道该写什么
         try {
-            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-            $scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $abs = $scheme . '://' . $host . $baseUrl;
+            // 主机名经 Util::origin() 格式校验，避免把畸形 Host 头写进 robots.txt
+            $abs = \Core\Util::origin() . $baseUrl;
             $GLOBALS['__robotsSitemap'] = $abs . '/index.php?r=sitemap';
             $robots = "User-agent: *\n"
                 . "Disallow: /index.php?r=admin\n"

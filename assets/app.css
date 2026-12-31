@@ -610,7 +610,9 @@ a.act{text-decoration:none}
 /* 回复区 */
 .reply-panel form{padding:12px 14px 14px}
 .reply-panel .hint{font-size:11.5px;color:var(--muted);margin-bottom:8px}
-.form-actions{display:flex;align-items:center;gap:10px;margin-top:12px}
+.form-actions{display:flex;align-items:center;gap:10px;margin:12px 0}
+/* 面板内的操作行：面板自身已有 14px 内边距，底部不再额外留白 */
+.form-panel .form-actions{margin-bottom:0}
 .form-actions .tail{font-size:11.5px;color:var(--faint)}
 
 /* ------------------------------------------------------------------ 编辑器（所见即所得） */
@@ -976,6 +978,11 @@ html.nt-lb-open{overflow:hidden}
 .pagination a:hover{border-color:var(--brand);color:var(--brand);text-decoration:none}
 .pagination a.current{background:var(--brand);border-color:var(--brand-d);color:#fff;font-weight:600}
 .page-info{font-size:11.5px;color:var(--faint);margin-left:6px}
+.pagination .page-ellipsis{display:inline-block;min-width:16px;text-align:center;color:var(--faint);font-size:12px;user-select:none}
+.pagination .page-jump{display:inline-flex;align-items:center;gap:4px;margin-left:4px}
+.pagination .page-jump input[type=number]{width:52px;flex:none;height:26px;line-height:24px;padding:0 4px;font-size:12px;
+  text-align:center;border:1px solid var(--line);border-radius:2px;background:#fff;color:var(--text)}
+.pagination .page-jump .btn{height:26px;padding:0 8px;font-size:12px}
 
 /* ------------------------------------------------------------------ Toast */
 .toast-host{position:fixed;top:64px;right:16px;z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none}
@@ -1475,14 +1482,16 @@ html.nt-lb-open{overflow:hidden}
   .bubble{max-width:86%}
   .cfoot{position:sticky;bottom:0}
   .site-footer .wrap{flex-direction:column;align-items:flex-start;gap:6px}
+  /* 五个 Tab 统一用 24 网格线性图标（Icon::nav），线宽、视觉重量一致；
+     未读角标贴到图标右上角（图标 22px 居中，右缘约在 50% + 11px 处）。 */
   .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;height:50px;background:#fff;
     border-top:1px solid var(--line);z-index:70}
   .bottom-nav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    gap:1px;font-size:10.5px;color:var(--muted);position:relative}
+    gap:3px;padding-top:2px;font-size:10.5px;line-height:1.3;color:var(--muted);position:relative}
   .bottom-nav a.on{color:var(--brand);font-weight:600}
-  .bottom-nav .i{font-size:15px;line-height:1}
-  .bottom-nav .badge{position:absolute;top:5px;right:calc(50% - 18px);background:var(--danger);color:#fff;
-    font-size:9px;padding:0 4px;border-radius:7px;line-height:13px}
+  .bottom-nav .nav-ico{display:block;width:22px;height:22px;vertical-align:0}
+  .bottom-nav .badge{position:absolute;top:4px;left:calc(50% + 3px);right:auto;min-width:14px;text-align:center;
+    background:var(--danger);color:#fff;font-size:9px;padding:0 4px;border-radius:7px;line-height:13px;font-weight:400}
   .toast-host{top:auto;bottom:60px;left:12px;right:12px;align-items:stretch}
   .toast{min-width:0;max-width:none}
   body{padding-bottom:50px}
@@ -1848,19 +1857,34 @@ button.file-btn{border:0;background:none;padding:0;font:inherit;color:inherit}
 .tlist-row .tt>.tag-pin{background:#F2F4F7;color:#5B6778;border-color:#E4E8EF}
 .tlist-row .tt>.tag-lock{background:#F2F4F7;color:#5B6778;border-color:#E4E8EF}
 
-/* 窄屏列表：原来 作者92 + 回复52 + 浏览52 + 时间110 就把 375px 占满了，
-   标题列被压成 0 宽、正文完全看不见。这里只留「标题 + 回复 + 时间」，
-   并把窄屏用不到的列隐藏（发现页多一列「版块」，同一套规则一起盖掉）。 */
+/* 手机端列表（≤760px）：桌面列（作者 / 回复 / 浏览 / 时间）全部隐藏，改成
+   「标题（最多两行）+ 一行元信息（作者 · 时间 · 回复数）」。标题不再被
+   装饰小方标和右侧数字列挤成 8～10 个字，整行宽度都留给标题；
+   置顶 / 锁定 / 投票 / 付费这类带文字的标签仍跟在标题前。
+   元信息行只在手机端显示（桌面端表格列已经完整，不需要重复）。 */
+.tmeta-m{display:none}
 @media(max-width:760px){
-  .tlist-head>span:not(:first-child):not(.n):not(:last-child){display:none}
-  .tlist-head>.n+.n{display:none}
-  .tlist-head>span:last-child{width:74px}
-  .tlist-row>.au{display:none}
-  .tlist-row>.n+.n{display:none}
-  .tlist-row>.n{width:40px}
-  .tlist-row .tm{width:74px;font-size:11px}
-  .tlist-row{padding:10px 12px;gap:8px}
-  .tlist-row .tt a{font-size:15px}
+  .tlist-head{display:none}
+  .tlist-row{flex-direction:column;align-items:stretch;gap:0;padding:11px 12px}
+  .tlist-row>.au,.tlist-row>.n,.tlist-row>.tm{display:none}
+  .tlist-row .tt{align-items:flex-start;white-space:normal;overflow:visible;width:100%;gap:8px}
+  /* 纯图标类型徽标（普通 / 热门 / 精华）没有文字图例，手机上只会占宽度，隐藏 */
+  .tlist-row .tt>.tbadge:not(.tbadge-poll){display:none}
+  .tlist-row .tt>.tag,.tlist-row .tt>.tbadge-poll,.tlist-row .tt>.tb{margin-top:1px}
+  .tlist-row .tt>a{flex:1 1 0;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+    overflow:hidden;white-space:normal;font-size:15px;line-height:1.45}
+  .tmeta-m{display:flex;align-items:center;gap:6px;margin-top:5px;min-width:0;
+    font-size:11px;line-height:1.5;color:var(--faint)}
+  .tmeta-m .sep{color:#C3CDDB}
+  .tmeta-m .tmeta-av{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;flex:none;
+    border-radius:50%;background:var(--brand-l);color:var(--brand-d);font-size:9px;font-weight:700;line-height:1}
+  .tmeta-m a{color:var(--muted);text-decoration:none}
+  .tmeta-m a:hover{color:var(--brand);text-decoration:none}
+  .tmeta-m .tmeta-au{font-weight:500;color:var(--muted);max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tmeta-m .tmeta-f{color:var(--brand-d);max-width:10em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tmeta-m .tmeta-rep{margin-left:auto;flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+  .tmeta-m .tmeta-rep b{font-weight:600;color:#33445B}
+  .tmeta-m .tmeta-rep.hot b{color:var(--hi-orange)}
 }
 
 @media(max-width:760px){
@@ -2390,3 +2414,58 @@ mark.hl{background:#fef08a;color:inherit;padding:0 2px;border-radius:2px}
   .mode-switch button{padding:0 6px}
   .emoji-pop{width:min(292px,calc(100vw - 20px))}
 }
+
+/* ------------------------------------------------------------------ 1.2.6 更新与安装（后台）
+   版本更新页扩成三合一：程序升级 / 主题包安装 / 插件包安装。
+   沿用 upd-card 的「左侧竖条表状态」语言；新增的只是上传框、预览卡与清单列表。 */
+.inst-panel{margin-bottom:14px}
+.inst-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.inst-head h3{margin:0}
+.inst-tip{margin:2px 0 12px;line-height:1.75}
+.inst-tip code{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:11.5px;background:#fff;border:1px solid var(--soft);border-radius:2px;padding:0 3px;color:#3A4A5E}
+.inst-upload{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 14px;border:1px dashed var(--line);border-radius:6px;background:var(--alt)}
+.inst-upload input[type=file]{flex:1 1 220px;min-width:0;font-size:12.5px}
+.inst-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.inst-grid .inst-upload{flex-direction:column;align-items:flex-start}
+.inst-grid .inst-upload input[type=file]{flex:none;width:100%}
+.inst-box-t{font-size:12.5px;font-weight:600;color:#24466F}
+.inst-box-d{margin:0;font-size:11.5px;color:var(--muted);line-height:1.65}
+@media (max-width:760px){.inst-grid{grid-template-columns:1fr}}
+.inst-preview{margin-top:12px;padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:6px;background:var(--subtle)}
+.inst-preview.is-bad{border-left-color:#C0504D}
+.inst-preview h4{margin:0 0 8px;font-size:13.5px;color:#1D3E68}
+.inst-kv{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 10px;font-size:12.5px}
+.inst-kv div{display:flex;gap:6px;align-items:baseline}
+.inst-kv dt{color:var(--muted)}
+.inst-kv dd{margin:0;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.inst-ul{margin:6px 0 10px;padding-left:18px;font-size:12.5px;line-height:1.75}
+.inst-ul.is-warn{color:#8A5A00}
+.inst-ul.is-err{color:#A0302E}
+.inst-files{margin:8px 0 0;max-height:220px;overflow:auto;font:11.5px/1.7 ui-monospace,"SF Mono",Consolas,monospace;
+  background:#fff;border:1px solid var(--soft);border-radius:4px;padding:8px 10px;color:#3A4A5E}
+.inst-files div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inst-files .a{color:#2E7D4F}
+.inst-files .m{color:#8A5A00}
+.inst-files .d{color:#A0302E}
+.inst-confirm{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.inst-fields{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin-bottom:10px}
+.inst-field{display:flex;flex-direction:column;gap:4px;min-width:190px;flex:0 1 auto}
+.inst-field label{font-size:12px;color:var(--muted)}
+.inst-field input[type=password],.inst-field input[type=text]{height:32px;padding:0 9px;border:1px solid var(--line);border-radius:4px;font-size:13px;background:#fff}
+.inst-agree{display:flex;align-items:flex-start;gap:6px;font-size:12.5px;line-height:1.65;margin-bottom:10px;color:var(--text)}
+.inst-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.inst-status{margin-top:12px;padding:12px 14px;border:1px solid var(--soft);border-left:3px solid #C08A2E;border-radius:6px;background:var(--subtle);font-size:12.5px;line-height:1.8}
+.inst-status.is-ok{border-left-color:#2E7D4F}
+.inst-status.is-err{border-left-color:#C0504D}
+.inst-status b{color:#1D3E68}
+.inst-status code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:#fff;border:1px solid var(--soft);border-radius:2px;padding:0 3px}
+.inst-lists{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+@media (max-width:900px){.inst-lists{grid-template-columns:1fr}}
+.inst-list{border:1px solid var(--soft);border-radius:6px;overflow:hidden;min-width:0}
+.inst-list h4{margin:0;padding:9px 12px;font-size:12.5px;background:var(--subtle);border-bottom:1px solid var(--soft);color:#24466F}
+.inst-list .data-table{margin:0;font-size:12.5px}
+.inst-list .data-table th,.inst-list .data-table td{padding:7px 10px}
+.inst-tag{display:inline-block;font-size:10.5px;line-height:1.5;padding:0 5px;border-radius:2px;background:var(--brand-l);color:#24466F;margin-left:4px;vertical-align:1px}
+.inst-tag.is-cur{background:#E6F2EA;color:#2E7D4F}
+.inst-del{color:#B03A37;font-size:12px}
+.inst-del.is-off{color:var(--faint);pointer-events:none;cursor:default}

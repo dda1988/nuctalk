@@ -42,6 +42,23 @@ trait ForumReadTrait
 {
 
     /**
+     * 列表每页条数（站点设置）。
+     *
+     * threads = 版块内主题列表；posts = 主题内楼层。默认 20 / 10，范围 5–50。
+     * 回帖跳末页、个人页「回复」Tab 的楼层页码都从同一个方法算，
+     * 避免改了每页条数后链接还按旧的 10 条一页去算页码。
+     */
+    public static function perPage(string $kind = 'threads'): int
+    {
+        if ($kind === 'posts') {
+            $value = (int) Schema::setting('posts_per_page', '10');
+            return max(5, min(50, $value > 0 ? $value : 10));
+        }
+        $value = (int) Schema::setting('threads_per_page', '20');
+        return max(5, min(50, $value > 0 ? $value : 20));
+    }
+
+    /**
      * 给主题分「类型」：精华 > 热门 > 普通。
      *
      * 判定顺序很关键——被设为精华的即使回复再少也显示精华；热度阈值放在设置里，

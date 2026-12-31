@@ -132,7 +132,7 @@ $missing = $missing ?? [];
           </option>
         <?php endforeach ?>
       </select>
-      <small>前三个是内置配色，随程序升级覆盖。想改版式就放一个主题包到 <code>themes/</code> 目录，
+      <small>前三个是内置配色，随程序升级覆盖。主题包可在 <a href="index.php?r=admin.update">更新与安装</a> 页上传 zip 在线安装（也可手动放进 <code>themes/</code> 目录），
         里面有 <code>views/</code> 就会覆盖对应模板，升级不会覆盖它。带「示例主题」字样的是随包附带的样板，
         复制它的整个目录、改个名字就能开始做自己的；标「测试版」的主题还在打磨，版式与细节可能随版本调整。</small>
     </label>
@@ -195,6 +195,15 @@ $missing = $missing ?? [];
       </label>
     </div>
     <p class="hint-block">帖子标题前的图标按「精华 → 热门 → 普通」判定；精华由版主或管理员在主题页手动设置。小站可以把门槛调低，否则列表里永远只有「普通」。</p>
+    <div class="form-row">
+      <label>版块内每页主题数 <span class="muted small">5–50，默认 20</span>
+        <input type="number" name="threads_per_page" min="5" max="50" value="<?= (int) $s('threads_per_page', '20') ?>">
+      </label>
+      <label>主题内每页回复数 <span class="muted small">5–50，默认 10</span>
+        <input type="number" name="posts_per_page" min="5" max="50" value="<?= (int) $s('posts_per_page', '10') ?>">
+      </label>
+    </div>
+    <p class="hint-block">全站生效：前者是版块内主题列表每页条数，后者是主题内楼层（回复）每页条数。调得太大在手机上反而难翻，建议保持默认。</p>
     <label>维护页说明 <span class="muted small">开启维护模式后展示给访客</span>
       <input type="text" name="site_maintenance_note" value="<?= Util::e($s('site.maintenance_note')) ?>" placeholder="例如：数据库升级中，预计 20:00 恢复">
     </label>

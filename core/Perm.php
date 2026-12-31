@@ -56,7 +56,7 @@ final class Perm
         ][$role ?? ''] ?? '会员';
     }
 
-    /** 34 个权限键 => [分组, 说明, 最低档] */
+    /** 权限键 => [分组, 说明, 最低档] */
     public const REGISTRY = [
         'forum.view' => ['forum', '查看版块', 'guest'],
         'forum.post' => ['forum', '发帖总开关', 'member'],
@@ -74,6 +74,8 @@ final class Perm
         'post.delete.own' => ['post', '删除自己回复', 'member'],
         'post.delete.any' => ['post', '删除任意回复', 'moderator'],
         'post.restore' => ['post', '从回收站恢复', 'moderator'],
+        // 1.2.6：回收站彻底删除（物理删除，不可恢复）。不进 FORUM_SCOPED：版主不能彻底删除，仅管理员及以上。
+        'recycle.purge' => ['post', '彻底删除（回收站，不可恢复）', 'admin'],
         'user.view' => ['user', '查看用户主页', 'guest'],
         'user.warn' => ['user', '警告用户', 'moderator'],
         'user.mute' => ['user', '禁言用户', 'moderator'],
@@ -91,6 +93,10 @@ final class Perm
         // 1.2.3：一键恢复备份（高危）。默认仅创始人有；管理员要做得由创始人显式授予。
         // 单列一个权限而不是跟着 admin.maintenance，是为了不让普通管理员误触整站回退。
         'system.restore' => ['admin', '恢复备份（整站回退，高危）', 'founder'],
+        // 1.2.6：后台上传升级包自动升级（覆盖程序文件）。与恢复同级，默认仅创始人。
+        'system.upgrade' => ['admin', '程序升级（上传升级包，高危）', 'founder'],
+        // 1.2.6：上传安装 / 删除主题与插件（会写入可执行 PHP）。与升级同级，默认仅创始人。
+        'system.extensions' => ['admin', '安装/删除主题与插件（高危）', 'founder'],
     ];
 
     public const GROUPS = [

@@ -1,0 +1,96 @@
+NucTalk v1.2.5-beta → v1.2.6-beta 升级说明
+================================================
+
+适用范围：只适用于从官方 v1.2.5-beta 升级到 v1.2.6-beta。
+如果当前不是 v1.2.5-beta，已经改过源码，或版本不明确，请使用完整包覆盖，
+不要使用增量包。
+
+升级前
+------
+1. 建议备份整个 data/ 目录（数据库、附件、config.php、头像、备份）。
+2. 记录当前程序版本与是否有自改文件。
+3. 如果站点改过将被本包覆盖的文件：本增量包与后台自动升级会逐个核对文件的 MD5/SHA-256，
+   被改过的文件会在「更新与安装」预览里列为冲突并拒绝执行；请先还原官方文件，或直接改用完整包手动覆盖。
+
+增量包覆盖内容
+--------------
+- 本包为第 2 版增量格式（MANIFEST.json 中 format=nuctalk-upgrade-2），每个改动文件附带
+  md5 / sha256 / from_md5 / from_sha256，供后台「更新与安装」页自动校验。
+  本包共 57 个运行期文件（新增 12、覆盖 45，无删除）+ 4 个元数据文件。
+- 程序升级与扩展安装（后台「系统 → 更新与安装」，默认仅创始人，需再次输入当前密码）：
+  新增 core/Upgrader.php、core/ExtensionInstall.php；
+  修改 app/admin/settings.php（adminUpdate 入口）、views/admin/update.php（整页重写）、
+  views/admin_layout.php（侧栏「版本更新」改名「更新与安装」，权限 system.upgrade / system.extensions）、
+  core/Perm.php（新增权限键 system.upgrade / system.extensions）、core/Plugin.php（新增 flush()）、
+  index.php（升级锁闸门：执行中返回 503 维护页，异常中断自动回滚）、
+  app/Traits/BackupCreateTrait.php、app/Traits/BackupReadTrait.php（备份 purpose 新增 pre_upgrade）、
+  app/admin/maintenance.php、views/admin/maintenance.php（备份列表标「升级前自动」）、
+  views/admin/settings.php、views/admin/plugins.php（主题 / 插件安装指引改到「更新与安装」页）、
+  assets/app.css（更新与安装页样式；修复后台表单操作行与下一面板贴在一起的问题）。
+- 手机端：core/Icon.php（新增 Icon::nav()）、views/layout.php、views/forum.php、views/discover.php，
+  以及 themes/white/views/ 下对应的 layout.php、forum.php、discover.php。
+- data/sessions 锁文件清理：core/SessionStore.php（批量清理过期 .lock 占位文件，后台「清理过期数据」顺带执行）。
+- 回收站与内容管理相关：core/Perm.php、app/Traits/ForumModerationTrait.php、
+  app/admin/moderation.php、app/admin/forums.php、views/admin/content.php、
+  views/admin/recycle.php（新增权限键 recycle.purge，默认管理员及以上）。
+- 新增官方插件 plugins/video_embed/（10 个文件，默认停用）：视频嵌入。
+  覆盖后在后台「插件管理」启用，再按需到「运营 → 视频嵌入」设置适用版块 / 用户组；
+  不启用时前台无任何变化，也不新建数据表。
+- 列表分页与显示设置（最后一轮补充）：
+  core/Util.php（分页条：首页 / 末页 / 省略号 + 总页数 ≥ 10 时的跳转输入框；新增 origin() / absoluteBase()）、
+  core/Schema.php（新增设置键 threads_per_page=20 / posts_per_page=10，schema.defaults 11→12）、
+  app/Traits/ForumReadTrait.php（Forum::perPage()）、app/front/content.php、app/admin/settings.php、
+  views/admin/settings.php、views/profile.php、themes/white/views/profile.php、assets/app.css。
+  升级后到「站点设置 → 发帖规则与维护」即可调整「版块内每页主题数 / 主题内每页回复数」（5–50，默认 20 / 10）。
+- 修复（最后一轮补充）：core/Markdown.php（表格单元格首尾行内代码显示 CODE 字样）、
+  plugins/s3_storage/lib/Secrets.php（无 openssl 时 b64 降级读回）、
+  plugins/ai_api/lib/{auth,endpoints}.php（Host 校验 / internal 500 不回显异常原文）、
+  app/routes/discovery.php、views/thread.php、themes/white/views/thread.php、
+  install.php（robots.txt 绝对地址走 Util::origin()；安装锁：config.php + installed.lock + 已有 SQLite 库三层判定）、
+  views/admin/dashboard.php（绝对地址统一走 Util::origin() / absoluteBase()）、
+  plugins/s3_storage/{plugin.json,views/admin.php}（图床说明补「无需自建 FTP 或 VPS」）。
+- 不包含 data/、用户上传、config.php、日志、备份。
+- 不包含 themes/ 中用户自行添加的主题；themes/white/ 的示例模板同步更新。
+- 不包含文档类文件（README.md、INSTALL.txt、CHANGELOG.md、AI-HANDOFF.md 及 docs/）。
+
+升级步骤
+--------
+1. 解压 nuctalk-upgrade-to-v1.2.6-beta.zip。
+2. 按压缩包内的 FILES.md5 或 MANIFEST.json 核对文件。
+3. 将包内文件覆盖到站点根目录；不要删除 data/。
+4. 本次没有数据库结构变更（3.8.0 保持不变），无需执行迁移。
+5. 清除 OPcache；浏览器强制刷新一次，加载新的 assets/app.css 与模板。
+6. 站点确认正常后，可删除解压到站点根目录的 MANIFEST.json、FILES.md5、
+   DELETE-FILES.txt、UPGRADE.txt 四个元数据文件。
+7. 用创始人账号登录后台，侧栏「系统 → 更新与安装」应显示当前版本 v1.2.6-beta。
+   从下一版起，可直接在该页上传后续增量包或整包在线升级（首次从 v1.2.5 升到本版仍需按本说明手动覆盖）；
+   同一页面也可上传主题包 / 插件包 zip 安装，或删除非当前主题与已停用插件。
+
+重点回归
+--------
+- 后台「系统 → 更新与安装」（创始人）：页面正常打开，版本检查卡片与「程序升级」「主题与插件安装」两块可见；
+  侧栏不再出现「版本更新」；普通管理员看不到入口、直接访问返回 404。
+- （可选）在本页上传本版整包或增量包，应通过校验并进入预览（预览不改动文件，可点「放弃这次升级」）。
+- 站点设置：SEO 区块下方「保存设置」按钮与「发送测试邮件」面板之间留有间距，不再贴在一起。
+- 手机端（≤760px）：底部五个导航图标、未读角标位置、版块 / 发现列表标题两行与元信息行。
+- 桌面端（>760px）：版块 / 发现列表表格列与底部导航（不显示）保持原样。
+- 站点设置 → 发帖规则与维护：出现「版块内每页主题数」「主题内每页回复数」两项（默认 20 / 10）；
+  都改成 5 后，版块主题列表与主题楼层每页均为 5 条；改回 20 / 10 恢复。老站在首次请求时自动补这两个键，
+  不需要手工执行迁移（数据库结构版本仍为 3.8.0）。
+- 分页条：总页数 ≥ 10 的列表出现「跳至 __ 页」输入框，提交后留在原列表并保留筛选参数；翻到中间页时
+  两端显示首页 1 / 末页 N 与省略号。
+- 表格里的行内代码放在单元格开头或结尾时正常显示为代码样式，不再出现 CODE2 之类的字面残留。
+- 安装向导（安全加固，不影响全新安装）：空 data/ 目录全新安装流程不变（环境检查 → 填信息 → 完成，生成
+  config.php 与 installed.lock）；装完再访问 install.php 返回 404「安装向导已关闭」；只删 config.php（留 lock）
+  或只删 config.php + lock（留旧 SQLite 库文件）仍被拒绝且不会改动数据库；删掉 config.php、installed.lock
+  与旧库文件后向导恢复可用。
+- 若站点使用自定义主题包并覆盖了 layout.php / forum.php / discover.php，需手动合并。
+- 视频嵌入插件：启用后单独一行的 B 站链接显示为封面卡片，点击封面出现播放器，右上角可跳 B 站；
+  停用后正文恢复为普通链接文字，无 ve-style / ve-script 输出。
+- 回收站与内容管理：内容管理只列未删除主题，删除后主题立即消失并只出现在回收站；
+  回收站可正常恢复；管理员可单条或勾选批量彻底删除（不可恢复），版主访问回收站为 404。
+  后台删除版块仍能连带清掉主题、楼层与附件文件。
+
+回滚
+----
+用升级前备份的原程序文件与 data/ 整体恢复即可；本次无数据库迁移。

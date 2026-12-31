@@ -46,7 +46,7 @@ trait BackupCreateTrait
      * 生成一份完整备份。
      *
      * @param array{include_attachments?:bool,volume_mb?:int,gzip?:bool,purpose?:string} $opts
-     *        purpose：manual（手工，默认）| pre_restore（恢复前自动生成的回滚点）
+     *        purpose：manual（手工，默认）| pre_restore（恢复前自动生成）| pre_upgrade（升级前自动生成）
      * @return array 备份摘要（与 list() 单项同构）
      */
     public static function create(array $opts = []): array
@@ -55,7 +55,10 @@ trait BackupCreateTrait
 
         $includeAtt = (bool) ($opts['include_attachments'] ?? true);
         $gzip = (bool) ($opts['gzip'] ?? true);
-        $purpose = ($opts['purpose'] ?? 'manual') === 'pre_restore' ? 'pre_restore' : 'manual';
+        $purpose = (string) ($opts['purpose'] ?? 'manual');
+        if (! in_array($purpose, ['manual', 'pre_restore', 'pre_upgrade'], true)) {
+            $purpose = 'manual';
+        }
         $volumeMb = (int) ($opts['volume_mb'] ?? self::VOLUME_DEFAULT_MB);
         $volumeMb = max(self::VOLUME_MIN_MB, min(self::VOLUME_MAX_MB, $volumeMb));
 

@@ -40,6 +40,37 @@ final class Util
     }
 
     /**
+     * 当前请求的源地址（scheme://host[:port]），供 RSS / sitemap / 结构化数据拼绝对地址。
+     *
+     * HTTP_HOST 由客户端控制：这里先按主机名/IP/端口格式严格校验，非法值退回 SERVER_NAME，
+     * 避免把奇怪字符带进 XML / JSON / robots.txt；格式合法但指向别的主机属于 Host 头注入的
+     * 固有边界（没有 canonical URL 配置时无法从请求本身判断哪个 Host 才是真的）。
+     */
+    public static function origin(): string
+    {
+        $scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        $ok = preg_match(
+            '/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/',
+            $host
+        ) === 1;
+        if (! $ok) {
+            $host = (string) ($_SERVER['SERVER_NAME'] ?? 'localhost');
+        }
+        return $scheme . '://' . $host;
+    }
+
+    /** 站点绝对根地址（含 config 里的子目录 base_url），如 https://example.com/bbs */
+    public static function absoluteBase(): string
+    {
+        $base = rtrim(self::url(''), '/');
+        if ($base === '' || $base[0] === '/') {
+            $base = self::origin() . $base;
+        }
+        return rtrim($base, '/');
+    }
+
+    /**
      * 静态资源加版本戳（app.css / app.js 用）。
      *
      * 为什么必须加：这两个文件没版本号时，浏览器会一直用本地缓存里的旧副本。
@@ -199,16 +230,53 @@ final class Util
             if ($page > 1) {
                 $html .= '<a href="' . self::e($mk($page - 1)) . '">上一页</a>';
             }
+            // 页码窗口：当前页前后各 4 页（中间页最多 9 个）。窗口没盖住首/末页时，
+            // 补上第 1 页与末页（中间用省略号隔开）—— 单纯把窗口扩到 10 个按钮会在
+            // 手机端折行，跨几十页的跳转交给后面的「跳至某页」更直接。
             $start = max(1, $page - 4);
             $end = min($pages, $page + 4);
+            if ($start > 1) {
+                $html .= '<a href="' . self::e($mk(1)) . '" title="首页">1</a>';
+                if ($start > 2) {
+                    $html .= '<span class="page-ellipsis">…</span>';
+                }
+            }
             for ($i = $start; $i <= $end; $i++) {
                 $cur = $i === $page ? ' class="current"' : '';
                 $html .= '<a href="' . self::e($mk($i)) . '"' . $cur . '>' . $i . '</a>';
+            }
+            if ($end < $pages) {
+                if ($end < $pages - 1) {
+                    $html .= '<span class="page-ellipsis">…</span>';
+                }
+                $html .= '<a href="' . self::e($mk($pages)) . '" title="末页">' . $pages . '</a>';
             }
             if ($page < $pages) {
                 $html .= '<a href="' . self::e($mk($page + 1)) . '">下一页</a>';
             }
             $html .= '<span class="page-info">' . $page . ' / ' . $pages . '</span>';
+            // 页码多时才给跳转框：小列表多一个输入框反而碍眼。
+            // GET 表单要把当前查询参数（r / id / sort / q ...）原样带上，否则一提交就跳回首页；
+            // 参数全部转义后写 hidden，不回显 REQUEST_URI。
+            if ($pages >= 10) {
+                $hidden = '';
+                foreach ($q as $k => $v) {
+                    if (is_array($v)) {
+                        foreach ($v as $kk => $vv) {
+                            if (! is_scalar($vv) && $vv !== null) {
+                                continue;
+                            }
+                            $name = $k . '[' . $kk . ']';
+                            $hidden .= '<input type="hidden" name="' . self::e((string) $name) . '" value="' . self::e((string) $vv) . '">';
+                        }
+                    } elseif (is_scalar($v) || $v === null) {
+                        $hidden .= '<input type="hidden" name="' . self::e((string) $k) . '" value="' . self::e((string) $v) . '">';
+                    }
+                }
+                $html .= '<form class="page-jump" method="get">' . $hidden
+                    . '<input type="number" name="page" min="1" max="' . $pages . '" value="' . $page . '" inputmode="numeric" aria-label="跳转页码">'
+                    . '<button type="submit" class="btn btn-sm">跳转</button></form>';
+            }
             $html .= '</nav>';
         }
         return ['html' => $html, 'offset' => $offset, 'limit' => $perPage];

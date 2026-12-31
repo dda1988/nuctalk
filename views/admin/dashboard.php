@@ -90,8 +90,9 @@ $isSqlite = (string) ($GLOBALS['config']['db']['driver'] ?? 'mysql') === 'sqlite
 // 地址与子目录前缀：探测路径要按站点真实访问地址展示，规则也要带上前缀，
 // 否则装在 /bbs 这类子目录的站点把「/data/」规则发给主机商也拦不住自己的 data/。
 $basePath = rtrim((string) ($GLOBALS['config']['app']['base_url'] ?? ''), '/');
-$hostName = (string) ($_SERVER['HTTP_HOST'] ?? '你的域名');
-$scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+$origin = \Core\Util::origin();
+$scheme = str_starts_with($origin, 'https://') ? 'https' : 'http';
+$hostName = substr($origin, strlen($scheme) + 3);
 $probePath = $basePath . '/' . ltrim($probe, '/');
 $probeUrl = $scheme . '://' . $hostName . $probePath;
 $siteUrl = $scheme . '://' . $hostName . ($basePath !== '' ? $basePath . '/' : '/');

@@ -388,7 +388,9 @@ function adminContent(?array $me, $view): void
         }
         Util::redirect('index.php?r=admin.content');
     }
-    $where = ['1=1'];
+    // 已经删除（进回收站）的主题不在这里列：删除后直接从本列表消失，
+    // 统一去「回收站」恢复或彻底删除。status='deleted' 的旧数据同样排除。
+    $where = ['t.deleted_at IS NULL', "t.status <> 'deleted'"];
     $params = [];
     if (($status = (string) Util::get('status', '')) !== '') { $where[] = 't.status = ?'; $params[] = $status; }
     if (($fid = (int) Util::get('forum_id', 0)) > 0) { $where[] = 't.forum_id = ?'; $params[] = $fid; }
@@ -399,7 +401,7 @@ function adminContent(?array $me, $view): void
     $threads = DB::all("SELECT t.id, t.title, t.status, t.created_at, t.deleted_at, t.reply_count, t.view_count,
                                t.forum_id, u.username, f.name AS forum_name,
                                fp.id AS first_post_id, fp.content_md,
-                               (SELECT COUNT(*) FROM posts dp WHERE dp.thread_id = t.id AND dp.deleted_at = t.deleted_at) AS deleted_posts
+                               (SELECT COUNT(*) FROM posts dp WHERE dp.thread_id = t.id AND dp.deleted_at IS NOT NULL AND dp.is_first = 0) AS deleted_posts
                         FROM threads t
                         JOIN users u ON u.id = t.user_id
                         JOIN forums f ON f.id = t.forum_id
@@ -422,6 +424,56 @@ function adminRecycle(?array $me, $view): void
     adminGuard($me, 'admin.content');
     $type = (string) Util::get('type', 'thread') === 'post' ? 'post' : 'thread';
     if (Util::isPost()) {
+        // 彻底删除（物理删除，不可恢复）：只处理回收站里的内容，逐个校验避免伪造 id 删掉在线内容
+        if ((string) Util::post('act', 'restore') === 'purge') {
+            Perm::require($me, 'recycle.purge');
+            $type = (string) Util::post('type', $type) === 'post' ? 'post' : 'thread';
+            $ids = array_map('intval', (array) Util::post('ids', []));
+            $ids = array_slice(array_filter($ids), 0, 100);
+            $done = 0;
+            if ($ids) {
+                $in = implode(',', array_fill(0, count($ids), '?'));
+                if ($type === 'thread') {
+                    $tids = array_map('intval', array_column(
+                        DB::all("SELECT id FROM threads WHERE id IN ($in) AND deleted_at IS NOT NULL", $ids), 'id'));
+                    if ($tids) {
+                        $done = \App\Forum::purgeThreads($tids, (int) $me['id']);
+                        foreach ($tids as $tid) {
+                            \App\User::audit((int) $me['id'], 'recycle.purge', 'thread', $tid);
+                        }
+                    }
+                } else {
+                    // 只允许删「单独删除的楼层」：所属主题仍在，楼层已进回收站；首帖不在这里处理
+                    $pids = array_map('intval', array_column(DB::all(
+                        "SELECT p.id FROM posts p JOIN threads t ON t.id = p.thread_id
+                         WHERE p.id IN ($in) AND p.is_first = 0 AND p.deleted_at IS NOT NULL AND t.deleted_at IS NULL",
+                        $ids), 'id'));
+                    if ($pids) {
+                        $done = \App\Forum::purgePosts($pids, (int) $me['id']);
+                        foreach ($pids as $pid) {
+                            \App\User::audit((int) $me['id'], 'recycle.purge', 'post', $pid);
+                        }
+                    }
+                }
+            }
+            if ($done > 0) {
+                DB::insert('moderation_actions', [
+                    'moderator_id' => (int) $me['id'],
+                    'action' => 'recycle_purge',
+                    'target_type' => $type === 'thread' ? 'thread' : 'post',
+                    'target_id' => 0,
+                    'forum_id' => null,
+                    'reason' => null,
+                    'created_at' => gmdate('Y-m-d H:i:s'),
+                ]);
+                Util::flash($type === 'thread'
+                    ? '已彻底删除 ' . $done . ' 条主题（不可恢复）'
+                    : '已彻底删除 ' . $done . ' 个楼层（不可恢复）');
+            } else {
+                Util::flash('没有可彻底删除的内容：只能删除回收站里的主题或单独删除的楼层', 'warn');
+            }
+            Util::redirect('index.php?r=admin.recycle&type=' . $type);
+        }
         $pid = (int) Util::post('post_id', 0);
         $post = DB::one('SELECT p.id, p.thread_id, p.is_first, p.floor, t.forum_id, t.deleted_at AS thread_deleted
                          FROM posts p JOIN threads t ON t.id = p.thread_id WHERE p.id = ?', [$pid]);
@@ -473,7 +525,7 @@ function adminRecycle(?array $me, $view): void
                           ORDER BY p.deleted_at DESC, p.id DESC LIMIT " . (int) $lim . ' OFFSET ' . (int) $off, $params);
     }
     $forums = \App\Forum::forums();
-    $view->adminPage('admin/recycle', compact('type', 'items', 'pg', 'forums', 'total', 'totalThreads', 'totalPosts'), '回收站');
+    $view->adminPage('admin/recycle', compact('type', 'items', 'pg', 'forums', 'total', 'totalThreads', 'totalPosts', 'me'), '回收站');
 }
 
 

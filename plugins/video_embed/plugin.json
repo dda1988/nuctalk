@@ -1,0 +1,12 @@
+{
+  "name": "视频嵌入",
+  "version": "1.0.0",
+  "description": "把 B 站视频链接单独放一行，发布后自动显示封面卡片，点击才加载官方播放器在帖内播放。支持 BV / av 号、分 P、时间点与 b23.tv 短链；可按版块与用户组开放，封面与标题由服务端抓取缓存，打不开时自动退回轻量卡片。",
+  "author": "NucTalk",
+  "admin": { "title": "视频嵌入", "group": "运营" },
+  "hooks": [
+    "post.body",
+    "editor.after",
+    "layout.before_footer"
+  ]
+}

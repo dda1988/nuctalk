@@ -89,6 +89,22 @@ final class Icon
     ];
 
     /**
+     * 移动端底部导航专用图标（24×24 网格，22px、1.75 线宽）。
+     * 与 16 网格的 PATHS 分开存：手机底部图标要略大、略粗一点才压得住 50px 的栏高，
+     * 直接放大 16 网格会让线宽比例失控；这里按 24 网格重画一套，语义与全站一致：
+     * 首页=房子、发现=指北针、发帖=方框铅笔、消息=对话气泡、我的=人像。
+     *
+     * @var array<string,string>
+     */
+    private const NAV = [
+        'home' => '<path d="M3.4 11.2 12 3.8l8.6 7.4"/><path d="M5.8 9.7V19a1.5 1.5 0 0 0 1.5 1.5h9.4a1.5 1.5 0 0 0 1.5-1.5V9.7"/><path d="M9.8 20.5v-5.3h4.4v5.3"/>',
+        'compass' => '<circle cx="12" cy="12" r="8.6"/><path d="m15.7 8.3-2.2 5.2-5.2 2.2 2.2-5.2Z"/>',
+        'edit' => '<path d="M12.2 4.6H6.3a1.9 1.9 0 0 0-1.9 1.9v11.2a1.9 1.9 0 0 0 1.9 1.9h11.2a1.9 1.9 0 0 0 1.9-1.9V11.8"/><path d="M17.5 3.5a1.9 1.9 0 0 1 2.7 2.7l-8.1 8.1-3.6.9.9-3.6Z"/>',
+        'chat' => '<path d="M20.6 11.4a8.6 8.6 0 0 1-12.4 7.7L3.6 20.4l1.4-4.8A8.6 8.6 0 1 1 20.6 11.4Z"/>',
+        'user' => '<path d="M19.6 20.8v-1.6a4.3 4.3 0 0 0-4.3-4.3H8.7a4.3 4.3 0 0 0-4.3 4.3v1.6"/><circle cx="12" cy="7.4" r="4.1"/>',
+    ];
+
+    /**
      * 社交平台的官方矢量标（simple-icons 原样收录，24×24 单路径）。
      * 直接贴官方 path，不再自己描：单路径 + evenodd 会让「眼睛」自然镂空，
      * 所以不依赖底色，深色主题下也不会露出白块。
@@ -132,6 +148,20 @@ final class Icon
         return '<svg class="ico' . ($class !== '' ? ' ' . Util::e($class) : '') . '" width="' . $size . '" height="' . $size
             . '" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"'
             . ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $body . '</svg>';
+    }
+
+    /**
+     * 移动端底部导航图标：24 网格、22px、1.75 线宽，统一线宽与圆角端点。
+     *
+     * @param string $name 图标名（home / compass / edit / chat / user）
+     * @param int $size 像素尺寸
+     */
+    public static function nav(string $name, int $size = 22): string
+    {
+        $body = self::NAV[$name] ?? self::NAV['home'];
+        return '<svg class="ico nav-ico" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24"'
+            . ' fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"'
+            . ' stroke-linejoin="round" aria-hidden="true">' . $body . '</svg>';
     }
 
     /**

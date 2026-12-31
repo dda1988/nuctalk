@@ -14,11 +14,11 @@ if (! defined('NUCTALK_ROOT')) {
  * @var array $threads @var string $pg @var array $forums @var int $total
  */
 use Core\Util;
-$statusNames = ['published' => '已发布', 'pending' => '待审', 'rejected' => '已拒绝', 'deleted' => '已删除'];
-$statusClass = ['published' => 'ok', 'pending' => 'warn', 'rejected' => 'muted', 'deleted' => 'danger'];
+$statusNames = ['published' => '已发布', 'pending' => '待审', 'rejected' => '已拒绝'];
+$statusClass = ['published' => 'ok', 'pending' => 'warn', 'rejected' => 'muted'];
 $back = 'index.php?' . http_build_query($_GET);
 ?>
-<div class="page-head"><h1>内容管理</h1><p class="muted">共 <?= (int) $total ?> 条匹配主题 · 回复楼层在主题页处理，误删内容到 <a href="index.php?r=admin.recycle">回收站</a> 恢复</p></div>
+<div class="page-head"><h1>内容管理</h1><p class="muted">共 <?= (int) $total ?> 条匹配主题 · 已删除的主题与楼层不在此列，统一到 <a href="index.php?r=admin.recycle">回收站</a> 恢复或彻底删除；回复楼层在主题页处理</p></div>
 
 <form method="get" action="index.php" class="filter-bar">
   <input type="hidden" name="r" value="admin.content">
@@ -60,36 +60,28 @@ $back = 'index.php?' . http_build_query($_GET);
       <?php foreach ($threads as $t): ?>
         <?php
         $st = (string) $t['status'];
-        $isDel = $st === 'deleted' || ! empty($t['deleted_at']);
         $cls = $statusClass[$st] ?? '';
         $excerpt = mb_substr(trim(\App\Search::plain((string) $t['content_md'])), 0, 60);
         ?>
         <tr>
           <td><input type="checkbox" name="ids[]" value="<?= (int) $t['id'] ?>" form="content-form"></td>
           <td>
-            <?php if ($isDel): ?>
-              <span class="muted"><?= Util::e($t['title']) ?></span>
-            <?php else: ?>
-              <a class="link" href="index.php?r=thread.view&id=<?= (int) $t['id'] ?>" target="_blank"><?= Util::e($t['title']) ?></a>
-            <?php endif ?>
+            <a class="link" href="index.php?r=thread.view&id=<?= (int) $t['id'] ?>" target="_blank"><?= Util::e($t['title']) ?></a>
             <div class="muted small">
               <?= Util::e((string) $t['forum_name']) ?><?php if ($excerpt !== ''): ?> · <?= Util::e($excerpt) ?><?php endif ?>
-              <?php if ($isDel && (int) $t['deleted_posts'] > 0): ?> · 含 <?= (int) $t['deleted_posts'] ?> 条已删内容<?php endif ?>
             </div>
           </td>
           <td><?= Util::e($t['username']) ?></td>
           <td>
             <?= (int) $t['reply_count'] ?>
-            <?php if (! $isDel && (int) $t['deleted_posts'] > 0): ?><span class="muted small" title="已删除楼层数">· 回收站 <?= (int) $t['deleted_posts'] ?></span><?php endif ?>
+            <?php if ((int) $t['deleted_posts'] > 0): ?><span class="muted small" title="已删除的楼层数（在回收站）">· 回收站 <?= (int) $t['deleted_posts'] ?></span><?php endif ?>
           </td>
           <td>
             <span class="tag-label <?= Util::e($cls) ?>"><?= Util::e($statusNames[$st] ?? $st) ?></span>
           </td>
           <td class="muted small"><?= Util::timeAgo($t['created_at']) ?></td>
           <td class="cell-ops">
-            <?php if (! $isDel): ?>
-              <a class="link-btn" href="index.php?r=thread.view&id=<?= (int) $t['id'] ?>" target="_blank">查看</a>
-            <?php endif ?>
+            <a class="link-btn" href="index.php?r=thread.view&id=<?= (int) $t['id'] ?>" target="_blank">查看</a>
             <?php if (in_array($st, ['pending', 'rejected'], true)): ?>
               <form method="post" action="index.php?r=admin.content&act=row" class="inline-form">
                 <?= Util::csrfField() ?>
@@ -99,26 +91,15 @@ $back = 'index.php?' . http_build_query($_GET);
                 <button class="link-btn">通过</button>
               </form>
             <?php endif ?>
-            <?php if (! $isDel): ?>
-              <form method="post" action="index.php?r=admin.content&act=row" class="inline-form"
-                    onsubmit="var r=prompt('删除原因（可选，会随通知告诉作者）',''); if(r===null) return false; this.reason.value=r; return confirm('删除后整条主题连同回复进入回收站，确定？')">
-                <?= Util::csrfField() ?>
-                <input type="hidden" name="post_id" value="<?= (int) $t['first_post_id'] ?>">
-                <input type="hidden" name="op" value="delete">
-                <input type="hidden" name="reason" value="">
-                <input type="hidden" name="back" value="<?= Util::e($back) ?>">
-                <button class="link-btn danger">删除</button>
-              </form>
-            <?php else: ?>
-              <form method="post" action="index.php?r=admin.content&act=row" class="inline-form"
-                    onsubmit="return confirm('恢复这条主题及随它一起删除的楼层？')">
-                <?= Util::csrfField() ?>
-                <input type="hidden" name="post_id" value="<?= (int) $t['first_post_id'] ?>">
-                <input type="hidden" name="op" value="restore">
-                <input type="hidden" name="back" value="<?= Util::e($back) ?>">
-                <button class="link-btn">恢复</button>
-              </form>
-            <?php endif ?>
+            <form method="post" action="index.php?r=admin.content&act=row" class="inline-form"
+                  onsubmit="var r=prompt('删除原因（可选，会随通知告诉作者）',''); if(r===null) return false; this.reason.value=r; return confirm('删除后整条主题连同回复移入回收站（可在回收站恢复），确定？')">
+              <?= Util::csrfField() ?>
+              <input type="hidden" name="post_id" value="<?= (int) $t['first_post_id'] ?>">
+              <input type="hidden" name="op" value="delete">
+              <input type="hidden" name="reason" value="">
+              <input type="hidden" name="back" value="<?= Util::e($back) ?>">
+              <button class="link-btn danger">删除</button>
+            </form>
           </td>
         </tr>
       <?php endforeach ?>

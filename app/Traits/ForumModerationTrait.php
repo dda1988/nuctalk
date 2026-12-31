@@ -332,6 +332,175 @@ trait ForumModerationTrait
 
 
     /**
+     * 彻底删除主题：主题、其下全部楼层（不论是否单独删除过）以及附件、投票、收藏等关联行
+     * 一并物理删除，不可恢复。回收站「彻底删除」与后台删除版块共用这一套。
+     *
+     * 悬赏 / 付费等插件数据不归核心管：按当前约定保留原记录（只删帖子本身），
+     * 核心表里指向这些帖子 / 主题的收藏、订阅、已读、点赞、举报、搜索词、通知会一并清掉，
+     * 附件先在事务里删行、提交后再清本地文件与云端副本（同图去重可能还有别的帖子在用）。
+     *
+     * @return int 实际彻底删除的主题数（不存在的 id 忽略）
+     */
+    public static function purgeThreads(array $threadIds, int $actorId = 0): int
+    {
+        $ids = [];
+        foreach ($threadIds as $id) {
+            $id = (int) $id;
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+        if (! $ids) {
+            return 0;
+        }
+        $ids = array_values($ids);
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $found = array_map('intval', array_column(DB::all("SELECT id FROM threads WHERE id IN ($ph)", $ids), 'id'));
+        if (! $found) {
+            return 0;
+        }
+        $ph2 = implode(',', array_fill(0, count($found), '?'));
+        $postIds = array_map('intval', array_column(DB::all("SELECT id FROM posts WHERE thread_id IN ($ph2)", $found), 'id'));
+        self::purgeRows($found, $postIds, $actorId);
+        return count($found);
+    }
+
+
+
+    /**
+     * 彻底删除指定楼层（回收站里单独删除的回复），不可恢复。
+     * 若所属主题之后也被彻底删除，其余楼层会随主题一起清掉。
+     *
+     * @return int 实际彻底删除的楼层数
+     */
+    public static function purgePosts(array $postIds, int $actorId = 0): int
+    {
+        $ids = [];
+        foreach ($postIds as $id) {
+            $id = (int) $id;
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+        if (! $ids) {
+            return 0;
+        }
+        $ids = array_values($ids);
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $found = array_map('intval', array_column(DB::all("SELECT id FROM posts WHERE id IN ($ph)", $ids), 'id'));
+        if (! $found) {
+            return 0;
+        }
+        self::purgeRows([], $found, $actorId);
+        return count($found);
+    }
+
+
+
+    /**
+     * 物理删除主题 / 楼层及其关联行的收口。调用方负责权限与「只删回收站里的」等业务校验。
+     */
+    private static function purgeRows(array $threadIds, array $postIds, int $actorId = 0): void
+    {
+        if (! $threadIds && ! $postIds) {
+            return;
+        }
+        $forumIds = [];
+        $userIds = [];
+        $ph = $threadIds ? implode(',', array_fill(0, count($threadIds), '?')) : '';
+        $pp = $postIds ? implode(',', array_fill(0, count($postIds), '?')) : '';
+        if ($threadIds) {
+            foreach (DB::all("SELECT id, forum_id, user_id FROM threads WHERE id IN ($ph)", $threadIds) as $t) {
+                $forumIds[(int) $t['forum_id']] = (int) $t['forum_id'];
+                $userIds[(int) $t['user_id']] = (int) $t['user_id'];
+            }
+        }
+        if ($postIds) {
+            foreach (DB::all("SELECT DISTINCT user_id FROM posts WHERE id IN ($pp)", $postIds) as $r) {
+                if ((int) $r['user_id'] > 0) {
+                    $userIds[(int) $r['user_id']] = (int) $r['user_id'];
+                }
+            }
+        }
+
+        $localKeys = [];   // 候选本地文件（原图 / 展示版，提交后再确认无引用才删）
+        $remoteKeys = [];  // 候选云端对象 key，交给 attachment.purged 让插件复核引用
+        DB::tx(function () use ($threadIds, $postIds, $ph, $pp, &$localKeys, &$remoteKeys) {
+            if ($postIds) {
+                foreach (DB::all("SELECT storage_key, opt_key, remote_key, remote_opt_key FROM attachments WHERE post_id IN ($pp)", $postIds) as $a) {
+                    $sk = (string) ($a['storage_key'] ?? '');
+                    $ok = (string) ($a['opt_key'] ?? '');
+                    if ($sk !== '') {
+                        $localKeys[] = $sk;
+                    }
+                    if ($ok !== '') {
+                        $localKeys[] = $ok;
+                    }
+                    $rk = (string) ($a['remote_key'] ?? '');
+                    $rok = (string) ($a['remote_opt_key'] ?? '');
+                    if ($rk !== '') {
+                        $remoteKeys[] = $rk;
+                    }
+                    if ($rok !== '' && $rok !== $rk) {
+                        $remoteKeys[] = $rok;
+                    }
+                }
+                DB::run("DELETE FROM attachments WHERE post_id IN ($pp)", $postIds);
+                DB::run("DELETE FROM post_revisions WHERE post_id IN ($pp)", $postIds);
+                DB::run("DELETE FROM search_terms WHERE post_id IN ($pp)", $postIds);
+                DB::run("DELETE FROM reactions WHERE target_type = 'post' AND target_id IN ($pp)", $postIds);
+                DB::run("DELETE FROM reports WHERE target_type = 'post' AND target_id IN ($pp)", $postIds);
+                DB::run("DELETE FROM notifications WHERE subject_type = 'post' AND subject_id IN ($pp)", $postIds);
+            }
+            if ($threadIds) {
+                DB::run("DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE thread_id IN ($ph))", $threadIds);
+                DB::run("DELETE FROM poll_votes WHERE poll_id IN (SELECT id FROM polls WHERE thread_id IN ($ph))", $threadIds);
+                DB::run("DELETE FROM poll_participants WHERE poll_id IN (SELECT id FROM polls WHERE thread_id IN ($ph))", $threadIds);
+                DB::run("DELETE FROM polls WHERE thread_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM tag_thread WHERE thread_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM subscriptions WHERE thread_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM favorites WHERE thread_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM thread_reads WHERE thread_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM move_requests WHERE thread_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM reactions WHERE target_type = 'thread' AND target_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM reports WHERE target_type = 'thread' AND target_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM notifications WHERE subject_type = 'thread' AND subject_id IN ($ph)", $threadIds);
+                // 主题下所有楼层一起删（含不在 $postIds 里的，防止调用方只传了部分）
+                DB::run("DELETE FROM posts WHERE thread_id IN ($ph)", $threadIds);
+                DB::run("DELETE FROM threads WHERE id IN ($ph)", $threadIds);
+            } elseif ($postIds) {
+                DB::run("DELETE FROM posts WHERE id IN ($pp)", $postIds);
+            }
+        });
+
+        // 本地文件：秒传去重下同一条 storage_key / opt_key 可能还被别的附件行引用，为 0 才删
+        $dir = NUCTALK_DATA . '/uploads';
+        foreach (array_unique($localKeys) as $key) {
+            $still = (int) DB::scalar('SELECT COUNT(*) FROM attachments WHERE storage_key = ? OR opt_key = ?', [$key, $key]);
+            if ($still === 0) {
+                $path = $dir . '/' . basename($key);
+                if (is_file($path)) {
+                    @unlink($path);
+                }
+            }
+        }
+        Attachment::firePurge($remoteKeys);
+
+        // 计数与「最后发表」按实际数据重算（主题行已经没了，settleThread 会提前返回，这里直接收口）
+        if ($userIds) {
+            self::syncUserCounts(array_values($userIds));
+        }
+        foreach ($forumIds as $fid) {
+            if ($fid > 0) {
+                self::syncForumCounts($fid);
+                self::refreshForumLast($fid);
+            }
+        }
+    }
+
+
+
+    /**
      * 这条内容要不要先审核？
      *
      * 三层开关是「或」的关系，任一层打开都进待审队列：

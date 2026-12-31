@@ -66,7 +66,7 @@ switch ($route) {
         // 3.5.1：版块内排序，白名单校验后再用；置顶始终第一由 Forum::threads 内部保证。
         $sort = (string) Util::get('sort', 'last');
         if (! in_array($sort, ['last', 'created', 'replies', 'featured'], true)) $sort = 'last';
-        [$pg, $off, $lim] = array_values(Util::paginate(\App\Forum::threadCount($id), 20));
+        [$pg, $off, $lim] = array_values(Util::paginate(\App\Forum::threadCount($id), \App\Forum::perPage('threads')));
         $threads = \App\Forum::threads($id, $off, $lim, $sort);
         $desc = trim((string) ($forum['description'] ?? '')) !== ''
             ? (string) $forum['description']
@@ -99,7 +99,7 @@ switch ($route) {
         // 其余人查不到已删行；已删行的正文字段在这里直接清空，不交给模板。
         $canRestorePost = $me && Perm::can($me, 'post.restore', (int) $thread['forum_id']);
         $withDeleted = $canRestorePost && ! $pendingThread;
-        [$pg, $off, $lim] = array_values(Util::paginate(\App\Forum::postCount($id, $pendingThread, $withDeleted), 10));
+        [$pg, $off, $lim] = array_values(Util::paginate(\App\Forum::postCount($id, $pendingThread, $withDeleted), \App\Forum::perPage('posts')));
         $posts = \App\Forum::posts($id, $off, $lim, $pendingThread, $withDeleted);
         // 回复可见：隐藏段（[hide]…[/hide]）只有楼主、版主、管理员和「已经回复过的人」能看到，
         // 其他人这里就整段换成提示框 —— 未解锁者的响应里根本没有隐藏正文，不是靠 CSS 遮。
@@ -265,7 +265,7 @@ switch ($route) {
                     ? '回复已提交，需要审核通过后才会公开'
                     : '回复成功' . ($promoted ? '，你已转正为「' . $promoted['to'] . '」' : ''));
                 Util::redirect('index.php?r=thread.view&id=' . $threadId
-                    . ($queued ? '' : '&page=' . max(1, (int) ceil(\App\Forum::postCount($threadId) / 10))));
+                    . ($queued ? '' : '&page=' . max(1, (int) ceil(\App\Forum::postCount($threadId) / \App\Forum::perPage('posts')))));
             } catch (\Throwable $e) {
                 $error = $e->getMessage();
                 $form = \App\Forum::formEcho();

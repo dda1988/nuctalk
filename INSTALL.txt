@@ -1,11 +1,11 @@
-叙核 NucTalk v1.2.5-beta（当前修订版）— 零依赖自研版
+叙核 NucTalk v1.2.6-beta — 零依赖自研版
 ==========================================
 
 官方站：https://www.nuctalk.com/
 （文档、更新、问题反馈都在这里；程序内页脚与后台的品牌链接也指向该地址）
 
 许可：MIT。可自由使用、修改、分发，包括商业用途，保留版权声明即可。全文见包内 LICENSE。
-目录结构：约 282 个文件，约 0.9 MB，无任何第三方依赖。
+目录结构：约 294 个文件，约 0.95 MB，无任何第三方依赖。
 运行环境：PHP 8.0+（需 pdo、pdo_mysql 或 pdo_sqlite、mbstring 扩展）。
 
 【快速安装】
@@ -13,7 +13,8 @@
 2. 确认 data/ 目录可写（权限 755 或 777）。
 3. 浏览器访问 http://你的域名/install.php
 4. 按向导操作：环境检查 → 填数据库与管理员 → 安装完成。
-5. 安装后 install.php 自动失效，访问首页即可使用。
+5. 安装后向导自动写入 data/installed.lock，install.php 随即失效（再访问返回 404），访问首页即可使用；
+   建议安装完成后顺手删除或改名 install.php。
 
   关于子目录：装到 /bbs 这类子目录完全支持。向导会把 base_url 记成 /bbs，
   会话 cookie 的名字和作用路径也只在 /bbs 下生效——同一域名根目录放着别的程序
@@ -121,7 +122,7 @@
 
 【目录说明】
   index.php        单一入口，所有前台/后台请求（?r=模块.动作）
-  install.php      Web 安装向导（装完自动关闭，并生成 robots.txt）
+  install.php      Web 安装向导（装完写入 data/installed.lock 并自动关闭，生成 robots.txt；之后建议删除或改名）
   robots.txt       安装时按实际域名写入，含 Sitemap 绝对地址
   core/            自研内核：DB/Router/View/Auth/Perm/Markdown/Hook/Plugin/Theme/Schema/Avatar
   app/             业务逻辑：User/Forum/Search/Feature/Attachment/Message/Favorites + 路由处理
@@ -131,7 +132,7 @@
                    （随包只带素白；「新序 Nova」到论坛「主题插件」版块单独下载，
                      解压后放进本目录，后台「外观主题」即出现该主题）
   plugins/         插件目录（官方插件：ad_slots / friend_links / coin / home_hero /
-                   s3_storage / ai_api，以及示例 hello_nuctalk）
+                   s3_storage / ai_api / video_embed，以及示例 hello_nuctalk）
   data/            运行时生成：config.php、数据库、上传文件、backups/、installed.lock（请勿删除）
                    sessions/ 是会话锁目录（0.15.5 起，自动创建）
 
@@ -246,6 +247,15 @@
                 统一 target=_blank + rel="noopener nofollow"。侧栏「运营 → 友情链接」进入管理。
   coin          论坛货币（0.15.0 新增）：发帖 / 回帖 / 被赞产出金币，可用于
                 付费内容和悬赏。详见下面【论坛货币插件】一节。
+  video_embed   视频嵌入（1.2.6-beta 新增，默认停用）：在帖子 / 回复正文里把 B 站视频链接单独放一行，
+                发布后自动显示 16:9 封面卡片，点击封面才加载 B 站官方播放器在帖内播放，
+                右上角「去 B 站看」可直接跳转。支持 bilibili.com/video/BV…、av…、m.bilibili.com
+                与 b23.tv 短链，以及分 P（?p=）和起始时间（?t=）；行内链接与引用不动。
+                封面 / 标题 / UP 主 / 时长由服务端抓取并缓存（封面转存到 data/plugin-assets/video_embed/，
+                元数据缓存 7 天），抓不到时退回深色卡片仍可播放。编辑器下方有「插入 B 站视频」面板，
+                直接手贴一行也可以。侧栏「运营 → 视频嵌入」可限定适用版块与用户组、开关封面 / 弹幕 /
+                去 B 站外链、限制每帖最多渲染个数（默认 5，超出保留普通链接）。不新建数据表；
+                停用后不输出样式 / 脚本 / 卡片，正文原链接原样显示。
   三个插件都是「装好即用、停用即净」：停用后前台不再输出，数据表保留，重新启用内容还在。
 
 【论坛货币插件】（0.15.0 新增，后台「插件管理」启用，侧栏「运营 → 论坛货币」）
@@ -400,10 +410,14 @@
       （结构版本 3.3.5 → 3.3.6，首次访问自动补列）。老会话这一列为空，等于还是原来的
       行为，不会把已登录的人踢掉。覆盖全部文件后强刷一次（app.css 改了）。
 
-【重装】
-  同库重装：删除 data/config.php 后重新访问 install.php。若库中已有本程序的表，
-  向导会先提示并拦截；确认覆盖时勾选「清空已有数据表」，只删除本程序的表，不动同库其它表。
-  SQLite 重装：删掉 data/config.php 后重跑安装向导即可，向导会清掉旧的 data/db-*.sqlite。
-  注意：重装会清空所有数据，请先备份。
+【安装锁与重装】
+  安装成功后会写入 data/installed.lock。此后 install.php 的判定是三层：
+  ① data/config.php 存在；② data/installed.lock 存在；③ data/ 下已有 SQLite 库文件（db-*.sqlite / nuctalk.sqlite）。
+  任意一层命中，访问 install.php 都会返回 404「安装向导已关闭」；网页上没有解锁入口，重装必须能操作服务器文件：
+  - MySQL 同库重装：删除 data/installed.lock 与 data/config.php 后重新访问 install.php。
+    若库中已有本程序的表，向导会先提示并拦截；确认覆盖时勾选「清空已有数据表」，只删除本程序的表，不动同库其它表。
+  - SQLite 重装：删除 data/installed.lock、data/config.php 和旧的 data/db-*.sqlite 后重跑安装向导。
+  - 只删其中一个不够：安装向导会按剩下的痕迹拒绝访问，并提示还差哪些文件。
+  注意：重装会清空所有数据，请先备份。最省心的做法是安装完成后直接删除或改名 install.php。
 
 叙核 NucTalk — 神似经典，形自现代。Conversation, at its core.

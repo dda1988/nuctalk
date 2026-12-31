@@ -567,7 +567,12 @@ final class Markdown
         if (! self::isTableRow($line)) {
             return [];
         }
-        return array_map('trim', explode('|', substr($line, 1, -1)));
+        // 只剥空白字符，不能裸用 trim()：它还会剥掉单元格首尾的 "\0"，
+        // 而行内代码占位符正是 "\0CODE{n}\0"，被剥掉后代码块就还原不回 <code> 了
+        return array_map(
+            static fn (string $c): string => trim($c, " \t\n\r\x0B"),
+            explode('|', substr($line, 1, -1))
+        );
     }
 
     /** 分隔行：--- / :--- / ---: / :---: 都认，其余内容不构成表格 */

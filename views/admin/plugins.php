@@ -5,12 +5,12 @@ if (! defined('NUCTALK_ROOT')) {
     exit;
 }
  /** @var array $plugins @var array $hooks */ use Core\Util; ?>
-<div class="page-head"><h2>插件管理</h2><p class="muted">通过事件钩子扩展功能，无需修改核心代码。</p></div>
+<div class="page-head"><h2>插件管理</h2><p class="muted">通过事件钩子扩展功能，无需修改核心代码。安装 / 删除插件包请到 <a href="index.php?r=admin.update">更新与安装</a> 页。</p></div>
 
 <section class="panel pad">
   <h3>已发现插件</h3>
   <?php if (empty($plugins)): ?>
-    <p class="muted">plugins/ 目录下没有插件。放入含 plugin.json 的目录即可被识别。</p>
+    <p class="muted">plugins/ 目录下没有插件。到 <a href="index.php?r=admin.update">更新与安装</a> 页上传插件包即可安装。</p>
   <?php else: ?>
     <table class="data-table">
       <thead><tr><th>插件</th><th>版本</th><th>说明</th><th>状态</th><th>操作</th></tr></thead>

@@ -160,64 +160,18 @@ function adminForums(?array $me, $view): void
                     Util::redirect('index.php?r=admin.forums');
                 }
             }
-            // 级联清理：附件 → 修订 → 投票 → 标签关联 → 帖子 → 主题 → 版块
-            // 注意顺序：修订和附件都依赖 posts，必须在删 posts 之前处理（之前写成之后，结果一条都没删掉）
+            // 级联清理：主题 / 楼层 / 附件 / 投票 / 收藏等交给 Forum::purgeThreads 统一处理
+            // （与回收站「彻底删除」同一套，避免两处各写一份漏表）
             $threadIds = array_column(DB::all('SELECT id FROM threads WHERE forum_id = ?', [$id]), 'id');
-            $orphanFiles = [];
-            $orphanRemote = [];
-            DB::tx(function () use ($id, $threadIds, &$orphanFiles, &$orphanRemote) {
-                if ($threadIds) {
-                    $ph = implode(',', array_fill(0, count($threadIds), '?'));
-                    $postIds = array_column(DB::all("SELECT id FROM posts WHERE thread_id IN ($ph)", $threadIds), 'id');
-                    if ($postIds) {
-                        $pp = implode(',', array_fill(0, count($postIds), '?'));
-                        // 先记住要删的附件的物理文件名，事务提交后再删文件（事务里删文件回滚不了）
-                        $orphanFiles = array_column(
-                            DB::all("SELECT storage_key FROM attachments WHERE post_id IN ($pp)", $postIds),
-                            'storage_key'
-                        );
-                        // 云端副本同理：先记候选 key，提交后通知插件复核引用再删对象
-                        foreach (DB::all("SELECT remote_key, remote_opt_key FROM attachments WHERE post_id IN ($pp)", $postIds) as $rk) {
-                            if (! empty($rk['remote_key'])) {
-                                $orphanRemote[] = (string) $rk['remote_key'];
-                            }
-                            if (! empty($rk['remote_opt_key'])) {
-                                $orphanRemote[] = (string) $rk['remote_opt_key'];
-                            }
-                        }
-                        DB::run("DELETE FROM attachments WHERE post_id IN ($pp)", $postIds);
-                        DB::run("DELETE FROM post_revisions WHERE post_id IN ($pp)", $postIds);
-                    }
-                    DB::run("DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE thread_id IN ($ph))", $threadIds);
-                    DB::run("DELETE FROM poll_votes WHERE poll_id IN (SELECT id FROM polls WHERE thread_id IN ($ph))", $threadIds);
-                    DB::run("DELETE FROM polls WHERE thread_id IN ($ph)", $threadIds);
-                    DB::run("DELETE FROM tag_thread WHERE thread_id IN ($ph)", $threadIds);
-                    DB::run("DELETE FROM subscriptions WHERE thread_id IN ($ph)", $threadIds);
-                    DB::run("DELETE FROM favorites WHERE thread_id IN ($ph)", $threadIds);
-                    DB::run("DELETE FROM posts WHERE thread_id IN ($ph)", $threadIds);
-                    DB::run("DELETE FROM threads WHERE id IN ($ph)", $threadIds);
-                }
+            if ($threadIds) {
+                \App\Forum::purgeThreads($threadIds, (int) $me['id']);
+            }
+            DB::tx(function () use ($id) {
                 // 版块没了，它的访问规则与版主名单也一起清掉
                 DB::run('DELETE FROM forum_permissions WHERE forum_id = ?', [$id]);
                 DB::run('DELETE FROM forum_moderators WHERE forum_id = ?', [$id]);
                 DB::run('DELETE FROM forums WHERE id = ?', [$id]);
             });
-            // 清理物理文件：秒传去重会让多条记录共用一个 storage_key，
-            // 只有确认没有任何记录还在引用它时才删文件
-            foreach (array_unique($orphanFiles) as $key) {
-                if ($key === '' || $key === null) {
-                    continue;
-                }
-                $still = (int) DB::scalar('SELECT COUNT(*) FROM attachments WHERE storage_key = ?', [$key]);
-                if ($still === 0) {
-                    $path = NUCTALK_DATA . '/uploads/' . basename((string) $key);
-                    if (is_file($path)) {
-                        @unlink($path);
-                    }
-                }
-            }
-            // 云端副本：本地清完再通知插件。插件会自己复核引用计数（秒传去重下可能还有别的帖子在用）
-            \App\Attachment::firePurge($orphanRemote);
             \App\User::audit((int) $me['id'], 'forum.delete', 'forum', $id);
             Util::flash('版块及其全部内容已删除');
             Util::redirect('index.php?r=admin.forums');

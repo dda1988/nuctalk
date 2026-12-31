@@ -208,11 +208,11 @@ $isAdmin = $me && Perm::can($me, 'admin.access');
 </footer>
 
 <nav class="bottom-nav" aria-label="移动端导航">
-  <a class="<?= $on(['home']) ?>" href="index.php"><span class="i">⌂</span>首页</a>
-  <a class="<?= $on(['latest', 'hot', 'featured']) ?>" href="index.php?r=latest"><span class="i">☰</span>发现</a>
-  <a href="index.php?r=thread.compose"><span class="i">✎</span>发帖</a>
-  <a class="<?= $on(['notifications', 'messages', 'message.view']) ?>" href="index.php?r=notifications"><span class="i">◔</span>消息<?php if ($allUnread): ?><span class="badge"><?= $allUnread > 99 ? '99+' : $allUnread ?></span><?php endif ?></a>
-  <a class="<?= $on(['user.settings', 'user.profile']) ?>" href="index.php?r=<?= $me ? 'user.profile&id=' . (int) $me['id'] : 'user.login' ?>"><span class="i">◕</span>我的</a>
+  <a class="<?= $on(['home']) ?>" href="index.php"><?= Icon::nav('home') ?><span>首页</span></a>
+  <a class="<?= $on(['latest', 'hot', 'featured']) ?>" href="index.php?r=latest"><?= Icon::nav('compass') ?><span>发现</span></a>
+  <a href="index.php?r=thread.compose"><?= Icon::nav('edit') ?><span>发帖</span></a>
+  <a class="<?= $on(['notifications', 'messages', 'message.view']) ?>" href="index.php?r=notifications"><?= Icon::nav('chat') ?><span>消息</span><?php if ($allUnread): ?><span class="badge"><?= $allUnread > 99 ? '99+' : $allUnread ?></span><?php endif ?></a>
+  <a class="<?= $on(['user.settings', 'user.profile']) ?>" href="index.php?r=<?= $me ? 'user.profile&id=' . (int) $me['id'] : 'user.login' ?>"><?= Icon::nav('user') ?><span>我的</span></a>
 </nav>
 
 <div id="flash-data" hidden data-flash="<?= Util::e((string) ($_flash ?? '')) ?>" data-type="<?= ! empty($_flashType) ? Util::e((string) $_flashType) : 'ok' ?>"></div>

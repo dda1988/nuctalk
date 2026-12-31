@@ -62,8 +62,8 @@ try {
 if ($groups['运营'] === []) {
     unset($groups['运营']);
 }
-// 版本更新对所有站点都有意义：比当前程序新就提醒一声，由站长自己决定升不升
-$groups['系统'] = array_merge([['admin.update', '版本更新', null]], $groups['系统']);
+// 版本更新与安装：比当前程序新就提醒一声；升级包、主题包、插件包的上传安装也都在这一页
+$groups['系统'] = array_merge([['admin.update', '更新与安装', null]], $groups['系统']);
 $permOf = [
     'admin' => 'admin.access',
     'admin.events' => 'moderation.queue',
@@ -75,7 +75,8 @@ $permOf = [
     'admin.words' => 'admin.settings',
     'admin.settings' => 'admin.settings',
     'admin.nav' => 'admin.settings',
-    'admin.update' => 'admin.settings',
+    // 更新与安装页：程序升级或扩展安装任一权限（默认都只有创始人）就能看到入口
+    'admin.update' => ['system.upgrade', 'system.extensions'],
     'admin.users' => 'admin.user',
     'admin.groups' => 'admin.user',
     'admin.audit' => 'admin.audit',
@@ -110,7 +111,15 @@ $permOf = [
     <nav class="anav">
       <?php foreach ($groups as $gname => $items): ?>
         <?php
-        $visible = array_filter($items, fn ($i) => Perm::can($me, $permOf[$i[0]] ?? 'admin.access'));
+        // 菜单项的权限可以是一个键，也可以是多个键（任一满足即可）
+        $visible = array_filter($items, static function (array $i) use ($permOf, $me) {
+            foreach ((array) ($permOf[$i[0]] ?? 'admin.access') as $permKey) {
+                if (Perm::can($me, $permKey)) {
+                    return true;
+                }
+            }
+            return false;
+        });
         if (empty($visible)) continue;
         ?>
         <div class="g"><?= Util::e($gname) ?></div>

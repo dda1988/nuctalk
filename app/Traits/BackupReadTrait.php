@@ -343,7 +343,8 @@ trait BackupReadTrait
             'zip_sha256' => (string) ($m['zip_sha256'] ?? ''),
             'app_version' => (string) ($m['app_version'] ?? ''),
             'schema_version' => (string) ($m['schema_version'] ?? ''),
-            'purpose' => ($m['purpose'] ?? 'manual') === 'pre_restore' ? 'pre_restore' : 'manual',
+            'purpose' => in_array((string) ($m['purpose'] ?? 'manual'), ['pre_restore', 'pre_upgrade'], true)
+                ? (string) $m['purpose'] : 'manual',
             'counts' => is_array($m['counts'] ?? null) ? $m['counts'] : [],
             'storage' => is_array($m['storage'] ?? null) ? $m['storage'] : [],
             'path' => $zipPath,

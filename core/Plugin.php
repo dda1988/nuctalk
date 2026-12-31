@@ -83,6 +83,12 @@ final class Plugin
         return self::$lastError;
     }
 
+    /** 清插件清单缓存（安装 / 删除 / 启用停用插件后调用） */
+    public static function flush(): void
+    {
+        self::$all = null;
+    }
+
     /** 加载所有已启用插件的 bootstrap.php（在路由分发前调用） */
     public static function boot(): void
     {

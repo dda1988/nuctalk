@@ -11,6 +11,10 @@ use Core\Auth;
 use Core\DB;
 use Core\Perm;
 use Core\Util;
+use Core\Theme;
+use Core\Plugin;
+use Core\Upgrader;
+use Core\ExtensionInstall;
 
 
 
@@ -138,6 +142,15 @@ function adminSettings(?array $me, $view): void
             \Core\Schema::saveSetting('upload.optimize_quality', (string) max(60, min(95, (int) \Core\Schema::setting('upload.optimize_quality', '82'))));
             \Core\Schema::saveSetting('thread.hot_replies', (string) max(1, min(9999, (int) \Core\Schema::setting('thread.hot_replies', '20'))));
             \Core\Schema::saveSetting('thread.hot_views', (string) max(1, min(999999, (int) \Core\Schema::setting('thread.hot_views', '500'))));
+            // 列表分页（5–50，默认 20 / 10）：版块内每页主题数、主题内每页回复数
+            if (isset($_POST['threads_per_page'])) {
+                \Core\Schema::saveSetting('threads_per_page',
+                    (string) max(5, min(50, (int) Util::post('threads_per_page', 20))));
+            }
+            if (isset($_POST['posts_per_page'])) {
+                \Core\Schema::saveSetting('posts_per_page',
+                    (string) max(5, min(50, (int) Util::post('posts_per_page', 10))));
+            }
             \Core\Schema::saveSetting('watermark.opacity', (string) max(10, min(100, (int) \Core\Schema::setting('watermark.opacity', '45'))));
             \Core\Schema::saveSetting('watermark.size', (string) max(10, min(96, (int) \Core\Schema::setting('watermark.size', '16'))));
             \Core\Schema::saveSetting('mail.port', (string) max(1, min(65535, (int) \Core\Schema::setting('mail.port', '465'))));
@@ -260,25 +273,181 @@ function adminAudit(?array $me, $view): void
 
 
 /**
- * 版本更新：看看 Gitee 上有没有比当前程序更新的发行版。
+ * 更新与安装：版本检查 + 后台上传升级包（半自动升级）+ 主题/插件包安装与删除。
  *
- * 只提醒、不代劳——程序跑在别人的虚拟主机上，自动下载和自动覆盖文件
- * 一律不做。站长点按钮去 Gitee 自己下、自己覆盖，心里有数。
+ * 三块都在本页。升级与扩展安装都要写可执行 PHP 文件，权限与恢复备份同级：
+ * 默认仅创始人（system.upgrade / system.extensions），确认时再输当前账号密码。
+ * 不做在线静默下载/安装——只认站长亲手传上来的包，校验、预览、备份、失败回滚全程可控。
  */
 function adminUpdate(?array $me, $view): void
 {
-    adminGuard($me, 'admin.settings');
+    adminGuard($me, 'admin.access');
+    $canUpgrade = Perm::can($me, 'system.upgrade');
+    $canExtensions = Perm::can($me, 'system.extensions');
+    if (! $canUpgrade && ! $canExtensions) {
+        Util::abort(404, '页面不存在');
+    }
 
-    $check = null;
+    // ---------- 迁移步骤：替换文件后的下一次请求（磁盘已是新代码），执行数据库迁移并收尾 ----------
+    if (! Util::isPost() && (string) Util::get('up_step', '') === 'migrate') {
+        if (! $canUpgrade) {
+            Util::abort(404, '页面不存在');
+        }
+        $r = Upgrader::runMigration((string) Util::get('sid', ''), $me);
+        if ($r['ok'] ?? false) {
+            Util::flash('升级完成：当前程序版本 v' . (defined('NUCTALK_VERSION') ? NUCTALK_VERSION : '?'));
+        } else {
+            Util::flash('升级未完成：' . (string) ($r['error'] ?? '未知错误'), 'warn');
+        }
+        Util::redirect('index.php?r=admin.update');
+    }
+
     if (Util::isPost()) {
-        // 「立即检查」按钮：无视 6 小时缓存重新拉一次（CSRF 已在入口统一校验）
-        $check = \App\Update::check(true);
-        Util::flash($check['ok'] ? '已重新检查' : '检查失败：' . $check['error'], $check['ok'] ? 'ok' : 'warn');
+        $act = (string) Util::post('act', '');
+
+        if ($act === 'check') {
+            // 「立即检查」：无视 6 小时缓存重新拉一次（CSRF 已在入口统一校验）
+            $check = \App\Update::check(true);
+            Util::flash($check['ok'] ? '已重新检查' : '检查失败：' . $check['error'], $check['ok'] ? 'ok' : 'warn');
+            Util::redirect('index.php?r=admin.update');
+        }
+
+        if ($act === 'up_upload') {
+            if (! $canUpgrade) {
+                Util::abort(404, '页面不存在');
+            }
+            $r = Upgrader::stageFromUpload($_FILES['pkg'] ?? [], $me);
+            if ($r['ok'] ?? false) {
+                Util::redirect('index.php?r=admin.update&sid=' . rawurlencode((string) $r['sid']));
+            }
+            Util::flash((string) ($r['error'] ?? '上传失败'), 'warn');
+            Util::redirect('index.php?r=admin.update');
+        }
+
+        if ($act === 'up_execute') {
+            if (! $canUpgrade) {
+                Util::abort(404, '页面不存在');
+            }
+            $sid = (string) Util::post('sid', '');
+            $r = Upgrader::execute(
+                $sid,
+                $me,
+                (string) Util::post('password', ''),
+                trim((string) Util::post('confirm_word', '')),
+                (string) Util::post('agree', '') === '1'
+            );
+            if ($r['ok'] ?? false) {
+                Util::redirect((string) $r['redirect']);
+            }
+            Util::flash((string) ($r['error'] ?? '升级失败'), 'warn');
+            Util::redirect('index.php?r=admin.update&sid=' . rawurlencode($sid));
+        }
+
+        if ($act === 'up_cancel') {
+            if (! $canUpgrade) {
+                Util::abort(404, '页面不存在');
+            }
+            Upgrader::cancel((string) Util::post('sid', ''));
+            Util::flash('已取消这次升级（未改动任何文件）');
+            Util::redirect('index.php?r=admin.update');
+        }
+
+        if ($act === 'ext_upload') {
+            if (! $canExtensions) {
+                Util::abort(404, '页面不存在');
+            }
+            $r = ExtensionInstall::stageFromUpload($_FILES['pkg'] ?? [], (string) Util::post('kind', 'theme'), $me);
+            if ($r['ok'] ?? false) {
+                Util::redirect('index.php?r=admin.update&xsid=' . rawurlencode((string) $r['sid']));
+            }
+            Util::flash((string) ($r['error'] ?? '上传失败'), 'warn');
+            Util::redirect('index.php?r=admin.update');
+        }
+
+        if ($act === 'ext_execute') {
+            if (! $canExtensions) {
+                Util::abort(404, '页面不存在');
+            }
+            $xsid = (string) Util::post('xsid', '');
+            $r = ExtensionInstall::execute($xsid, $me, (string) Util::post('password', ''));
+            $ok = (bool) ($r['ok'] ?? false);
+            Util::flash((string) ($ok ? ($r['message'] ?? '安装完成') : ($r['error'] ?? '安装失败')), $ok ? 'ok' : 'warn');
+            Util::redirect($ok ? 'index.php?r=admin.update' : 'index.php?r=admin.update&xsid=' . rawurlencode($xsid));
+        }
+
+        if ($act === 'ext_cancel') {
+            if (! $canExtensions) {
+                Util::abort(404, '页面不存在');
+            }
+            ExtensionInstall::cancel((string) Util::post('xsid', ''));
+            Util::flash('已取消安装（未改动任何文件）');
+            Util::redirect('index.php?r=admin.update');
+        }
+
+        if ($act === 'ext_delete') {
+            if (! $canExtensions) {
+                Util::abort(404, '页面不存在');
+            }
+            $kind = (string) Util::post('kind', '');
+            $slug = (string) Util::post('slug', '');
+            $r = ExtensionInstall::delete($kind, $slug, $me, (string) Util::post('password', ''));
+            $ok = (bool) ($r['ok'] ?? false);
+            Util::flash((string) ($ok ? ($r['message'] ?? '已删除') : ($r['error'] ?? '删除失败')), $ok ? 'ok' : 'warn');
+            Util::redirect($ok ? 'index.php?r=admin.update' : 'index.php?r=admin.update&ext_del=' . rawurlencode($kind) . '&slug=' . rawurlencode($slug));
+        }
+
         Util::redirect('index.php?r=admin.update');
     }
 
     $check = \App\Update::check();
     $hasNew = \App\Update::hasNew($check);
     $current = \App\Update::current();
-    $view->adminPage('admin/update', compact('check', 'hasNew', 'current'), '版本更新');
+
+    $sid = (string) Util::get('sid', '');
+    $upState = ($canUpgrade && $sid !== '') ? Upgrader::find($sid) : null;
+
+    $xsid = (string) Util::get('xsid', '');
+    $extState = ($canExtensions && $xsid !== '') ? ExtensionInstall::find($xsid) : null;
+
+    // 删除扩展的确认目标
+    $delTarget = null;
+    $delKind = (string) Util::get('ext_del', '');
+    $delSlug = (string) Util::get('slug', '');
+    if ($canExtensions && $delKind !== '' && $delSlug !== '' && ExtensionInstall::validKind($delKind) && ExtensionInstall::validSlug($delSlug)) {
+        if ($delKind === 'theme') {
+            $all = Theme::all();
+            if (isset($all[$delSlug]) && ! empty($all[$delSlug]['user'])) {
+                $delTarget = [
+                    'kind' => 'theme',
+                    'slug' => $delSlug,
+                    'name' => (string) $all[$delSlug]['name'],
+                    'version' => (string) ($all[$delSlug]['version'] ?? ''),
+                    'is_current' => Theme::current() === $delSlug,
+                ];
+            }
+        } else {
+            $all = Plugin::all();
+            if (isset($all[$delSlug])) {
+                $delTarget = [
+                    'kind' => 'plugin',
+                    'slug' => $delSlug,
+                    'name' => (string) $all[$delSlug]['name'],
+                    'version' => (string) $all[$delSlug]['version'],
+                    'enabled' => ! empty($all[$delSlug]['enabled']),
+                ];
+            }
+        }
+    }
+
+    $themes = Theme::all();
+    $plugins = Plugin::all();
+    $curTheme = Theme::current();
+    $history = Upgrader::history();
+    $uploadLimit = \Core\Env::uploadLimit();
+
+    $view->adminPage('admin/update', compact(
+        'check', 'hasNew', 'current', 'canUpgrade', 'canExtensions',
+        'upState', 'extState', 'delTarget', 'themes', 'plugins', 'curTheme',
+        'history', 'uploadLimit'
+    ), '更新与安装');
 }

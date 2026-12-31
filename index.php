@@ -61,6 +61,21 @@ Util::checkCsrf();
 
 $route = (string) Util::get('r', 'home');
 if ($route === '') $route = 'home';
+
+// ---------- 升级进行中：只放行迁移步骤与登录/退出 ----------
+// 替换文件后 redirect 回 admin.update 的迁移步骤，由这一次请求（新代码已生效）跑 Migrator；
+// 其它请求一律 503。锁停得太久说明执行被超时/进程终止打断：按快照自动回滚并解锁。
+if (\Core\Upgrader::locked()) {
+    $upAllowed = ($route === 'admin.update' && (string) ($_GET['up_step'] ?? '') === 'migrate')
+        || in_array($route, ['user.login', 'user.logout'], true);
+    if (! $upAllowed && ! \Core\Upgrader::recoverFromCrash()) {
+        http_response_code(503);
+        header('Retry-After: 30');
+        require NUCTALK_VIEWS . '/maintenance.php';
+        exit;
+    }
+}
+
 $me = Auth::user();
 $view = new View();
 $error = null; // 表单错误容器，PHP 8 下 compact() 要求变量已定义

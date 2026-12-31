@@ -69,13 +69,16 @@ function ai_api_fail(string $code, string $message, int $status = 400, array $ex
 /** 站点绝对地址：base_url 为空时按当前请求推导 */
 function ai_api_base(): string
 {
-    $base = rtrim(Util::url(''), '/');
-    if ($base === '' || $base[0] === '/') {
-        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-        $scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $base = $scheme . '://' . $host . $base;
-    }
-    return rtrim($base, '/');
+    // 新版核心统一走 Util::absoluteBase()（含 Host 格式校验）；旧核心退回原逻辑
+    return method_exists(Util::class, 'absoluteBase') ? Util::absoluteBase() : (function (): string {
+        $base = rtrim(Util::url(''), '/');
+        if ($base === '' || $base[0] === '/') {
+            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+            $scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $base = $scheme . '://' . $host . $base;
+        }
+        return rtrim($base, '/');
+    })();
 }
 
 

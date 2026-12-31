@@ -198,7 +198,7 @@ $tabUrl = static fn (string $k): string => 'index.php?r=user.profile&id=' . (int
       <?php foreach ($items as $r): ?>
         <li class="topic-row">
           <div class="topic-main">
-            <a class="topic-title" href="index.php?r=thread.view&id=<?= (int) $r['thread_id'] ?>&page=<?= max(1, (int) ceil((int) $r['floor'] / 10)) ?>#post-<?= (int) $r['id'] ?>">
+            <a class="topic-title" href="index.php?r=thread.view&id=<?= (int) $r['thread_id'] ?>&page=<?= max(1, (int) ceil((int) $r['floor'] / \App\Forum::perPage('posts'))) ?>#post-<?= (int) $r['id'] ?>">
               <?= Util::e($r['title']) ?>
             </a>
             <div class="topic-meta"><?= Util::e(mb_substr(trim(strip_tags((string) $r['content_md'])), 0, 80)) ?></div>

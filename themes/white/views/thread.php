@@ -48,12 +48,7 @@ foreach (($attachments ?? []) as $a) {
 
 // ---- SEO： DiscussionForumPosting + 面包屑，服务端渲染，爬虫无需执行 JS ----
 $firstPost = $posts[0] ?? null;
-$absBase = rtrim(\Core\Util::url(''), '/');
-if ($absBase === '' || $absBase[0] === '/') {
-    $h = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-    $sc = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-    $absBase = $sc . '://' . $h . $absBase;
-}
+$absBase = \Core\Util::absoluteBase();
 $selfUrl = $absBase . '/index.php?r=thread.view&id=' . (int) $thread['id'];
 $tsOf = static function (?string $utc): int {
     if (! $utc) return time();

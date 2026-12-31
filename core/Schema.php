@@ -377,6 +377,9 @@ final class Schema
             // 帖子类型判定：达到任一条件即视为「热门」
             'thread.hot_replies' => '20',
             'thread.hot_views' => '500',
+            // 列表分页：版块内每页主题数 / 主题内每页回复数（5–50，读取统一走 Forum::perPage）
+            'threads_per_page' => '20',
+            'posts_per_page' => '10',
             // 附件上传
             'upload.enabled' => '1',
             'upload.max_mb' => '8',
@@ -439,14 +442,14 @@ final class Schema
     {
         $mark = 'schema.defaults';
         // 每加一批新设置键就把这个数字 +1，升级时才会重新补齐（幂等，只补不覆盖）
-        if (self::setting($mark, '') === '11') {
+        if (self::setting($mark, '') === '12') {
             return;
         }
         $now = gmdate('Y-m-d H:i:s');
         foreach (self::settingDefaults() as $k => $v) {
             DB::insertIgnore('settings', ['key_name' => $k, 'value' => $v, 'updated_at' => $now]);
         }
-        self::saveSetting($mark, '11');
+        self::saveSetting($mark, '12');
     }
 
     public static function setting(string $key, string $default = ''): string

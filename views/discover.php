@@ -60,6 +60,20 @@ $hotReplies = max(1, (int) \Core\Schema::setting('thread.hot_replies', '20'));
         <span class="n<?= $isHot ? ' n-hot' : '' ?>"><b><?= (int) $t['reply_count'] ?></b></span>
         <span class="n"><?= (int) $t['view_count'] ?></span>
         <span class="tm"><?= Util::timeAgo($t['last_post_at']) ?></span>
+        <?php /* 手机端列表：隐藏桌面列，改在标题下方显示一行元信息（桌面端 CSS 不显示本行） */ ?>
+        <div class="tmeta-m">
+          <a class="tmeta-f" href="index.php?r=forum.view&id=<?= (int) $t['forum_id'] ?>"><?= Util::e($t['forum_name'] ?? '') ?></a>
+          <span class="sep" aria-hidden="true">·</span>
+          <span class="tmeta-av" aria-hidden="true"><?= Util::e(mb_substr((string) $t['author'], 0, 1)) ?></span>
+          <?php if ($canProfile): ?>
+          <a class="tmeta-au" href="index.php?r=user.profile&id=<?= (int) $t['user_id'] ?>"><?= Util::e($t['author']) ?></a>
+          <?php else: ?>
+          <span class="tmeta-au"><?= Util::e($t['author']) ?></span>
+          <?php endif ?>
+          <span class="sep" aria-hidden="true">·</span>
+          <span class="tmeta-tm"><?= Util::timeAgo($t['last_post_at']) ?></span>
+          <span class="tmeta-rep<?= $isHot ? ' hot' : '' ?>"><b><?= (int) $t['reply_count'] ?></b> 回复</span>
+        </div>
       </div>
     <?php endforeach ?>
     <?php if (empty($threads)): ?>

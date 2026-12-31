@@ -234,13 +234,7 @@ function routeRss(): void
 /** 站点绝对地址：base_url 为空时按当前请求推导，保证 sitemap 里是绝对 URL */
 function seoBase(): string
 {
-    $base = rtrim(\Core\Util::url(''), '/');
-    if ($base === '' || $base[0] === '/') {
-        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-        $scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $base = $scheme . '://' . $host . $base;
-    }
-    return rtrim($base, '/');
+    return \Core\Util::absoluteBase();
 }
 
 

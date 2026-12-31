@@ -113,7 +113,7 @@ $modeOn = ($env['维护模式'] ?? '关闭') === '开启中';
     <form method="post" action="index.php?r=admin.maintenance">
       <?= Util::csrfField() ?><input type="hidden" name="task" value="cleanup">
       <button class="btn btn-sm" type="submit">清理过期数据</button>
-      <span class="muted small">7 天前草稿、过期令牌、30 天前会话</span>
+      <span class="muted small">7 天前草稿、过期令牌、30 天前会话，并清理 data/sessions 残留锁文件</span>
     </form>
     <form method="post" action="index.php?r=admin.maintenance">
       <?= Util::csrfField() ?><input type="hidden" name="task" value="optimize_batch">
@@ -203,12 +203,13 @@ $modeOn = ($env['维护模式'] ?? '关闭') === '开启中';
           <th>备份</th><th>时间</th><th>驱动</th><th>数据库</th><th>附件</th><th>总大小</th><th>状态</th><th style="width:172px">操作</th>
         </tr>
         <?php foreach ($backups as $b): ?>
-          <?php $isPre = ($b['purpose'] ?? 'manual') === 'pre_restore'; ?>
+          <?php $purpose = (string) ($b['purpose'] ?? 'manual'); $isPre = $purpose === 'pre_restore'; $isUp = $purpose === 'pre_upgrade'; ?>
           <tr>
             <td class="mono">
               <?= Util::e($b['name']) ?>
               <?php if (! empty($b['legacy'])): ?><span class="tag tag-plain">旧版快照</span><?php endif ?>
               <?php if ($isPre): ?><span class="tag tag-warn" title="恢复前系统自动生成的当前站点备份，用于失败回滚或撤销这次恢复；不会自动清理">恢复前自动</span><?php endif ?>
+              <?php if ($isUp): ?><span class="tag tag-warn" title="升级前系统自动生成的站点备份，用于升级失败时恢复；不会自动清理">升级前自动</span><?php endif ?>
             </td>
             <td class="muted"><?= Util::e(Util::local((string) $b['created_at'])) ?></td>
             <td><?= $b['driver'] === 'mysql' ? 'MySQL' : 'SQLite' ?></td>

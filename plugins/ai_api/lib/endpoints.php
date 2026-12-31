@@ -189,7 +189,8 @@ function ai_api_route_create(array $token, array $user, string $idem = ''): neve
         ai_api_fail('content_rejected', $e->getMessage(), 422);
     } catch (\Throwable $e) {
         error_log('[NucTalk plugin ai_api] thread.create failed: ' . $e->getMessage());
-        ai_api_fail('internal', '发帖失败：' . $e->getMessage(), 500);
+        // 内部异常只进 error_log，不回给调用方（避免路径 / SQL 等细节外泄）
+        ai_api_fail('internal', '发帖失败，请稍后重试或查看站点错误日志', 500);
     }
 
     $thread = DB::one(
@@ -266,7 +267,7 @@ function ai_api_route_reply(array $token, array $user, string $idem = ''): never
         ai_api_fail('content_rejected', $e->getMessage(), 422);
     } catch (\Throwable $e) {
         error_log('[NucTalk plugin ai_api] post.reply failed: ' . $e->getMessage());
-        ai_api_fail('internal', '回复失败：' . $e->getMessage(), 500);
+        ai_api_fail('internal', '回复失败，请稍后重试或查看站点错误日志', 500);
     }
 
     $post = DB::one('SELECT id, floor, status FROM ' . DB::table('posts') . ' WHERE id = ?', [$postId]) ?: [];
@@ -347,7 +348,7 @@ function ai_api_route_upload(array $token, array $user): never
     } catch (\Throwable $e) {
         @unlink($tmp);
         error_log('[NucTalk plugin ai_api] upload failed: ' . $e->getMessage());
-        ai_api_fail('internal', '上传失败：' . $e->getMessage(), 500);
+        ai_api_fail('internal', '上传失败，请稍后重试或查看站点错误日志', 500);
     }
     // 成功时 upload() 已经把文件搬走了；失败路径上面各自清理过，这里再兜一次
     @unlink($tmp);

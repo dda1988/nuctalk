@@ -49,7 +49,8 @@ function adminMaintenance(?array $me, $view): void
                 DB::run('DELETE FROM drafts WHERE updated_at < ?', [gmdate('Y-m-d H:i:s', time() - 7 * 86400)]);
                 DB::run('DELETE FROM password_reset_tokens WHERE expires_at < ?', [gmdate('Y-m-d H:i:s')]);
                 DB::run('DELETE FROM sessions WHERE last_active_at < ?', [gmdate('Y-m-d H:i:s', time() - 30 * 86400)]);
-                $result = '过期数据已清理';
+                $locks = \Core\SessionStore::pruneLocks();
+                $result = '过期数据已清理' . ($locks > 0 ? '，并清掉 ' . $locks . ' 个会话锁文件' : '');
             } elseif ($task === 'orphans') {
                 $r = \App\Attachment::cleanOrphans();
                 $result = '孤立附件：删除记录 ' . $r['rows'] . ' 条，删除文件 ' . $r['files']
