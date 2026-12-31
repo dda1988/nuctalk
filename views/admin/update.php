@@ -68,6 +68,15 @@ $statusLabel = [
   </form>
 </div>
 
+<section class="panel" style="padding:12px 16px;margin-bottom:14px">
+  <p style="margin:0;line-height:1.8">
+    <b>升级提示：</b>优先用本页「程序升级」上传官方整包 / 增量包，程序会自动备份、校验并替换文件。
+    <b>不要用面板文件管理器手动解压升级包</b>——以 root 解压容易留下文件所有者 / 权限错误（root 所有、权限 600 或目录属主 root），PHP 进程读不了会白屏，写不进目录则升级会在替换文件时失败。
+    确实需要手动解压时，请按包内 <code>UPGRADE.txt</code> 把所有者改成站点运行用户（宝塔 / 1Panel 通常是 <code>www</code>），目录 755、文件 644。
+    如果在预览里看到「目标目录不可写」，说明当前目录属主还不是站点运行用户：按提示里的命令改完权限，刷新本页重新上传升级包即可，不用重装。
+  </p>
+</section>
+
 <!-- ============ 版本检查 ============ -->
 <?php if ($hasNew): ?>
   <section class="panel upd-card is-new">

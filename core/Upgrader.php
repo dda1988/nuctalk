@@ -347,10 +347,101 @@ final class Upgrader
             } else {
                 $state = self::inspectFull($zip, $idx, $sid, $me, $current, $pkgBytes);
             }
+            // 预览阶段先做「目标目录可写性 + 磁盘空间」预检（2027-01-01 修订）：
+            // 站点若是用面板 root 身份手动解压安装的，前台能读能跑，但 PHP 进程写不进 app/ 等目录，
+            // 以前要等点了「确认升级」跑到一半才失败回滚；现在预览时直接列为冲突并给出修复命令。
+            $state['conflicts'] = array_merge(
+                (array) ($state['conflicts'] ?? []),
+                self::writeBlockers($state)
+            );
             return $state;
         } finally {
             $zip->close();
         }
+    }
+
+    /** 当前 PHP 进程的运行用户名（只用于在提示里告诉站长该把属主改成谁） */
+    private static function phpUser(): string
+    {
+        if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
+            $u = @posix_getpwuid(posix_geteuid());
+            if (is_array($u) && ! empty($u['name'])) {
+                return (string) $u['name'];
+            }
+        }
+        $env = getenv('USER') ?: getenv('USERNAME');
+        return is_string($env) && $env !== '' ? $env : 'www';
+    }
+
+    /**
+     * 升级前预检：目标目录是否可写、磁盘空间是否够。
+     *
+     * 返回阻断项数组（空数组 = 可以升级）。由 inspect() 并入 conflicts，
+     * 预览页会直接列出来并禁用「确认开始升级」按钮，避免升级跑到一半才失败。
+     * 典型场景：站点用面板 root 身份手动解压安装，程序目录属主是 root，PHP 进程（www）写不进去。
+     */
+    private static function writeBlockers(array $state): array
+    {
+        $root = NUCTALK_ROOT;
+        $rels = [];
+        $needBytes = 0;
+        foreach ((array) ($state['files'] ?? []) as $f) {
+            $p = (string) ($f['path'] ?? '');
+            if ($p !== '') {
+                $rels[] = $p;
+                $needBytes += (int) ($f['bytes'] ?? 0);
+            }
+        }
+        foreach ((array) ($state['deletes'] ?? []) as $d) {
+            if ((string) $d !== '') {
+                $rels[] = (string) $d;
+            }
+        }
+
+        // 1) 目录可写性：对每个目标路径，找到最近一个已存在的上级目录，看它是否可写
+        $badDirs = [];
+        foreach ($rels as $rel) {
+            $dir = dirname($rel);
+            while (true) {
+                $abs = $root . (($dir === '.' || $dir === '') ? '' : '/' . $dir);
+                if (is_dir($abs)) {
+                    if (! is_writable($abs)) {
+                        $badDirs[($dir === '.' || $dir === '') ? '/' : rtrim($dir, '/') . '/'] = true;
+                    }
+                    break;
+                }
+                if ($dir === '.' || $dir === '') {
+                    break;
+                }
+                $dir = dirname($dir);
+            }
+        }
+
+        $out = [];
+        if ($badDirs !== []) {
+            $user = self::phpUser();
+            $list = array_keys($badDirs);
+            $more = count($list) > 6 ? ' 等共 ' . count($list) . ' 个目录' : '';
+            $out[] = '目标目录不可写：' . implode('、', array_slice($list, 0, 6)) . $more
+                . '。当前 PHP 进程用户「' . $user . '」没有写权限，常见原因是站点用面板 root 身份手动解压或拷贝，'
+                . '程序目录属主是 root。不改权限，升级会在替换文件时失败。';
+            $out[] = '修复命令（SSH，把 /站点目录 换成实际路径）：chown -R ' . $user . ':' . $user . ' /站点目录 && '
+                . 'find /站点目录 -type d -exec chmod 755 {} + && '
+                . 'find /站点目录 -type f -exec chmod 644 {} + 。'
+                . '宝塔面板：文件 → 站点目录 → 权限 → 所有者选 ' . $user . '、权限 755，勾选「应用到子目录」保存。'
+                . '改完刷新本页重新上传升级包即可，不用重装。';
+        }
+
+        // 2) 磁盘空间：升级要先做快照（旧文件一份）+ 包暂存在 data/upgrade 下，按 2 倍文件体积 + 4 MB 余量估算
+        $free = @disk_free_space($root);
+        if (is_float($free) || is_int($free)) {
+            $need = $needBytes * 2 + 4 * 1024 * 1024;
+            if ($free < $need) {
+                $out[] = '磁盘剩余空间不足：本次升级约需临时空间 ' . round($need / 1048576, 1) . ' MB，当前仅剩 '
+                    . round(((float) $free) / 1048576, 1) . ' MB，请先清理磁盘再升级。';
+            }
+        }
+        return $out;
     }
 
     /** 读 zip 内文字（去掉 UTF-8 BOM） */
@@ -719,7 +810,11 @@ final class Upgrader
                 self::rollbackFiles($state);
                 self::removeLock();
                 $state['status'] = 'failed';
-                $state['error'] = '替换文件失败，已自动回滚到升级前：' . $e->getMessage();
+                // 一个文件都没替换成功时，明确告诉站长「未改动任何文件」，否则「回滚」二字很吓人
+                $untouched = empty($state['applied']);
+                $state['error'] = ($untouched
+                        ? '替换文件失败，未改动任何文件（站点仍是升级前状态）：'
+                        : '替换文件失败，已自动回滚到升级前：') . $e->getMessage();
                 $state['finished_at'] = gmdate('c');
                 $state['log'][] = ['t' => gmdate('c'), 'msg' => $state['error']];
                 self::saveState($state);
@@ -836,7 +931,10 @@ final class Upgrader
             $n = @file_put_contents($tmp, $data);
             if ($n === false || $n !== strlen($data)) {
                 @unlink($tmp);
-                throw new \RuntimeException('写入失败（目录不可写或磁盘不足）：' . $rel);
+                throw new \RuntimeException(
+                    '写入失败（目录不可写或磁盘不足）：' . $rel
+                    . '。请把程序目录所有者改为站点运行用户（如 www）、目录 755 / 文件 644，并检查磁盘空间后重试'
+                );
             }
             if (! @rename($tmp, $target)) {
                 // Windows：当前请求正在执行的脚本（index.php）被系统锁住，rename 覆盖会「拒绝访问」；

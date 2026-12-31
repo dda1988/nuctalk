@@ -116,6 +116,67 @@ $hostTicket = <<<TXT
 
 加完麻烦访问 {$probeUrl} 确认返回 403 或 404（不是 200）。如果面板里有「目录保护 / 密码保护目录 / 禁止访问目录」功能，也可以用那个，效果一样。谢谢。
 TXT;
+
+// 程序文件 / 目录权限自检（2027-01-01 修订）：
+//  - 文件不可读：面板 root 手动解压（或旧升级包权限 600）后 PHP 进程读不到 core/bootstrap.php，
+//    轻则个别页面报错，重则整站白屏；
+//  - 目录不可写：前台能读能跑，但「更新与安装」的在线升级会在替换文件时失败（写入失败 / 已回滚）。
+$permScan = ['files' => 0, 'dirs' => 0, 'badRead' => [], 'badReadTotal' => 0, 'badWrite' => [], 'badWriteTotal' => 0];
+try {
+    $rootF = rtrim(str_replace('\\', '/', NUCTALK_ROOT), '/');
+    $relOf = static function (string $p) use ($rootF): string {
+        $p = str_replace('\\', '/', $p);
+        $rel = str_starts_with($p, $rootF) ? substr($p, strlen($rootF)) : $p;
+        $rel = ltrim($rel, '/');
+        return $rel === '' ? '/' : $rel;
+    };
+    $scanFiles = glob(NUCTALK_ROOT . '/*.php') ?: [];
+    $scanDirs = [NUCTALK_ROOT];
+    foreach (['core', 'app', 'views', 'themes', 'plugins'] as $pd) {
+        $base = NUCTALK_ROOT . '/' . $pd;
+        if (! is_dir($base)) {
+            continue;
+        }
+        $scanDirs[] = $base;
+        $rit = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($rit as $sf) {
+            if ($sf->isDir()) {
+                $scanDirs[] = $sf->getPathname();
+            } elseif ($sf->isFile() && $sf->getExtension() === 'php') {
+                $scanFiles[] = $sf->getPathname();
+            }
+        }
+    }
+    foreach ($scanFiles as $sf) {
+        $permScan['files']++;
+        if (! is_readable($sf)) {
+            $permScan['badReadTotal']++;
+            if (count($permScan['badRead']) < 8) {
+                $permScan['badRead'][] = $relOf((string) $sf);
+            }
+        }
+    }
+    foreach ($scanDirs as $sd) {
+        $permScan['dirs']++;
+        if (! is_writable((string) $sd)) {
+            $permScan['badWriteTotal']++;
+            if (count($permScan['badWrite']) < 8) {
+                $permScan['badWrite'][] = $relOf((string) $sd);
+            }
+        }
+    }
+} catch (\Throwable $e) {
+    // 目录不可遍历等极端情况忽略，不影响本页其它检查
+}
+$permCount = (int) $permScan['files'];
+$permDirCount = (int) $permScan['dirs'];
+$permBadRead = $permScan['badRead'];
+$permBadWrite = $permScan['badWrite'];
+$permBadReadN = (int) $permScan['badReadTotal'];
+$permBadWriteN = (int) $permScan['badWriteTotal'];
 ?>
 <section class="panel">
   <div class="panel-head">
@@ -135,11 +196,35 @@ TXT;
         </strong>
       </div>
     <?php endif ?>
+    <div class="dg-srow">
+      <span>程序文件与目录权限</span>
+      <?php if ($permBadReadN === 0 && $permBadWriteN === 0): ?>
+        <strong style="color:#2E8B57">正常 <em>已检查 <?= $permCount ?> 个 PHP 文件可读、<?= $permDirCount ?> 个目录可写</em></strong>
+      <?php else: ?>
+        <strong style="color:#B3261E">
+          <?php if ($permBadReadN > 0): ?>发现 <?= $permBadReadN ?> 个 PHP 文件不可读（会报错，甚至白屏）<?php endif ?>
+          <?php if ($permBadReadN > 0 && $permBadWriteN > 0): ?>；<?php endif ?>
+          <?php if ($permBadWriteN > 0): ?>发现 <?= $permBadWriteN ?> 个目录不可写（在线升级会失败）<?php endif ?>
+          <em><?= Util::e(implode('、', array_merge($permBadRead, $permBadWrite))) ?><?= ($permBadReadN + $permBadWriteN) > 8 ? ' 等' : '' ?></em>
+        </strong>
+      <?php endif ?>
+    </div>
   </div>
+  <?php if ($permBadReadN > 0 || $permBadWriteN > 0): ?>
+    <div class="dg-fix" style="margin-bottom:12px">
+      <div class="dg-sec" style="margin-top:0">
+        <h3>程序目录权限不对：<?= $permBadWriteN > 0 ? '在线升级会失败' : '页面可能报错或白屏' ?></h3>
+        <p>常见原因：在面板文件管理器里以 root 手动解压安装包 / 升级包，文件变成 root 所有、权限 600，或目录属主是 root——PHP 进程读不到文件会报错甚至白屏，写不进目录则「更新与安装」的在线升级会在替换文件时失败。请把程序目录的所有者改成站点运行用户（宝塔 / 1Panel 通常是 <code>www</code>），目录 755、文件 644：</p>
+        <p><code>chown -R www:www /你的站点目录</code><br><code>find /你的站点目录 -type d -exec chmod 755 {} +</code><br><code>find /你的站点目录 -type f -exec chmod 644 {} +</code></p>
+        <p>宝塔面板做法：文件 → 选中站点目录 → 权限 → 所有者选 <code>www</code>、权限 755，勾选「应用到子目录」保存。改完刷新本页，这一行会变成「正常」。</p>
+      </div>
+    </div>
+  <?php endif ?>
   <div class="dg-about">
     <div><b>这项检查在测什么</b><span>用不带内容的 HEAD 请求访问 <code><?= Util::e($probePath) ?></code>（路径取自 config.php 里的真实库文件名，不会下载文件）。返回 403 / 404 表示已被服务器拦住；返回 200 表示 <code>data/</code> 被当成普通静态目录，知道文件名的人就能直接下载。</span></div>
     <div><b>为什么必须管</b><span><code>data/</code> 存放数据库、<code>config.php</code>、备份快照、上传附件和日志。Apache / IIS 会读包内的 <code>.htaccess</code> / <code>web.config</code>；<b>Nginx 和 Caddy 不读这两个文件</b>，漏配规则就只能手工补。</span></div>
     <div><b>虚拟主机、改不了 Nginx？</b><span>检测出危险时，下方有一段可以直接复制发给主机商客服的说明（含实测地址、Nginx 规则和验证方法）；也可以先在主机面板切到 Apache / LiteSpeed，或找面板里的「目录保护」功能。</span></div>
+    <div><b>程序文件与目录权限</b><span>检查 <code>core/</code>、<code>app/</code>、<code>views/</code>、<code>themes/</code>、<code>plugins/</code> 与根目录的 PHP 文件是否可读、目录是否可写。用 root 手动解压后文件可能是 root 所有、权限 600、目录属主是 root：文件读不到时轻则页面报错、重则白屏（那种情况本页也打不开，只能去面板改权限）；目录写不进时在线升级会在替换文件时失败并自动回滚。</span></div>
   </div>
   <div id="dg-fix" class="dg-fix" hidden>
     <div class="dg-hd">
